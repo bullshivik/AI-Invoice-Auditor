@@ -48,7 +48,7 @@ Answer:"""
         elif any(k in q_lower for k in ["approv", "pass", "clean"]):
             approved = [
                 c for c in context_chunks
-                if "recommendation: approve" in c["text"].lower() or "status: passed" in c["text"].lower()
+                if "recommendation: approved" in c["text"].lower() or "status: passed" in c["text"].lower()
             ]
             if approved:
                 selected = approved[:4]

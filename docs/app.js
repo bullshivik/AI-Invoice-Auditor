@@ -3,9 +3,10 @@
   let selectedSampleIndices = new Set();
   let uploadedFilesQueue = []; // { file_name, raw_text, matched_sample }
   let sessionAudits = [];      // Generated ONLY during current browser session
+  let checkedReportIds = new Set(); // Selected report IDs for unified Solo/Bulk download
   let pendingHitlQueue = [];   // Invoices currently paused awaiting human decision
   let ragHistory = [];         // Session-only chat memory (resets on tab close / refresh)
-  let lastFocusedAudit = null; // Multi-turn conversational pronoun memory within session
+  let lastFocusedSet = [];     // Multi-turn conversational context set within session
   let activeReportFilter = "ALL";
   let selectedReportId = null;
   let isRunningPipeline = false;
@@ -331,7 +332,7 @@
         discrepancies,
         erp_po: erpPo,
       },
-      recommendation: failed ? "MANUAL REVIEW" : "APPROVE",
+      recommendation: failed ? "MANUAL REVIEW" : "APPROVED",
       confidence_score: lang === "en" ? 0.94 : 0.89,
     };
   }
@@ -488,6 +489,8 @@
   function cloneBundledSample(sampleObj) {
     const copy = JSON.parse(JSON.stringify(sampleObj));
     copy.id = `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    if (copy.recommendation === "APPROVE") copy.recommendation = "APPROVED";
+    if (copy.recommendation === "REJECT") copy.recommendation = "REJECTED";
     if (!copy.validation_result.erp_po && copy.invoice_data?.po_number) {
       copy.validation_result.erp_po =
         BUNDLE.erp.purchase_orders.find((p) => p.po_number === copy.invoice_data.po_number) || null;
@@ -656,14 +659,96 @@
   }
 
   function finalizeAuditIntoSession(item) {
+    if (item.recommendation === "APPROVE") item.recommendation = "APPROVED";
+    if (item.recommendation === "REJECT") item.recommendation = "REJECTED";
     item.audited_at = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     sessionAudits.unshift(item);
+    checkedReportIds.add(item.id);
     selectedReportId = item.id;
   }
 
   /* ------------------------------------------------------------------ */
-  /* TAB 2: Dynamic Session Audit Reports & Matched ERP PO View         */
+  /* TAB 2: Dynamic Session Audit Reports & Unified Solo/Bulk Download  */
   /* ------------------------------------------------------------------ */
+  function getFilteredReports() {
+    return sessionAudits.filter((a) => {
+      if (activeReportFilter === "APPROVED") return a.recommendation === "APPROVED";
+      if (activeReportFilter === "OVERRIDE") return a.recommendation.includes("OVERRIDE");
+      if (activeReportFilter === "REJECTED") return a.recommendation.startsWith("REJECT");
+      return true;
+    });
+  }
+
+  function getReportsForDownload() {
+    const checked = sessionAudits.filter((a) => checkedReportIds.has(a.id));
+    if (checked.length > 0) return checked;
+    const active = sessionAudits.find((a) => a.id === selectedReportId);
+    return active ? [active] : sessionAudits;
+  }
+
+  function updateUnifiedDownloadButton() {
+    const targets = getReportsForDownload();
+    const n = targets.length;
+    const countLabel = document.getElementById("reportCheckedCount");
+    const btn = document.getElementById("unifiedDownloadBtn");
+    if (countLabel) countLabel.textContent = `${n} selected for download`;
+    if (!btn) return;
+    if (n <= 1) {
+      const invNo = targets[0]?.invoice_data?.invoice_no || targets[0]?.file_name || "Report";
+      btn.textContent = `⬇ Download Report (${invNo})`;
+    } else {
+      btn.textContent = `⬇ Download Bulk Reports (${n})`;
+    }
+  }
+
+  function handleUnifiedDownload() {
+    const targets = getReportsForDownload();
+    if (!targets.length) return;
+    const fmt = document.getElementById("downloadFormatSelect")?.value || "md";
+
+    if (targets.length === 1) {
+      const solo = targets[0];
+      const slug = solo.invoice_data?.invoice_no || solo.file_name.replace(/\.[^.]+$/, "");
+      if (fmt === "json") {
+        triggerDownload(`audit_report_${slug}.json`, JSON.stringify(solo, null, 2), "application/json");
+      } else {
+        triggerDownload(`audit_report_${slug}.md`, buildMarkdownForDownload(solo), "text/markdown");
+      }
+      showToast(`⬇ Downloaded solo report (${slug}.${fmt})`);
+      return;
+    }
+
+    // Bulk download with consolidated header + all selected reports
+    if (fmt === "json") {
+      const payload = {
+        exported_at: new Date().toISOString(),
+        report_count: targets.length,
+        reports: targets,
+      };
+      triggerDownload(`bulk_audit_reports_${targets.length}_invoices.json`, JSON.stringify(payload, null, 2), "application/json");
+    } else {
+      const summaryRows = targets
+        .map((a) => {
+          const d = a.invoice_data || {};
+          return `| ${d.invoice_no || a.file_name} | ${a.file_name} | ${d.vendor_name} | ${d.po_number} | ${d.currency} ${Number(d.total_amount || 0).toLocaleString()} | ${a.recommendation} |`;
+        })
+        .join("\n");
+      const bulkMd = [
+        `# Consolidated Audit Report Bundle (${targets.length} Invoices)`,
+        ``,
+        `| Invoice No | File | Vendor | PO Reference | Total | Disposition |`,
+        `| --- | --- | --- | --- | --- | --- |`,
+        summaryRows,
+        ``,
+        `---`,
+        ``,
+        targets.map((a) => buildMarkdownForDownload(a)).join("\n\n---\n\n"),
+      ].join("\n");
+      triggerDownload(`bulk_audit_reports_${targets.length}_invoices.md`, bulkMd, "text/markdown");
+    }
+    showToast(`⬇ Downloaded bulk report bundle (${targets.length} invoices)`);
+  }
+
   function renderReportsTab() {
     const emptyEl = document.getElementById("reportsEmptyState");
     const contentEl = document.getElementById("reportsContentWrap");
@@ -676,23 +761,18 @@
     emptyEl.classList.add("hidden");
     contentEl.classList.remove("hidden");
 
-    const approvedCnt = sessionAudits.filter((a) => a.recommendation === "APPROVE").length;
+    const approvedCnt = sessionAudits.filter((a) => a.recommendation === "APPROVED").length;
     const overrideCnt = sessionAudits.filter((a) => a.recommendation.includes("OVERRIDE")).length;
     const rejectCnt = sessionAudits.filter((a) => a.recommendation.startsWith("REJECT")).length;
 
     document.getElementById("reportsKpiStrip").innerHTML = `
       <div class="kpi-box"><div class="kv">${sessionAudits.length}</div><div class="kl">Reports Generated</div></div>
-      <div class="kpi-box"><div class="kv" style="color:var(--emerald)">${approvedCnt}</div><div class="kl">Auto-Approved</div></div>
-      <div class="kpi-box"><div class="kv" style="color:var(--indigo)">${overrideCnt}</div><div class="kl">Human Overridden</div></div>
+      <div class="kpi-box"><div class="kv" style="color:var(--emerald)">${approvedCnt}</div><div class="kl">Approved</div></div>
+      <div class="kpi-box"><div class="kv" style="color:var(--indigo)">${overrideCnt}</div><div class="kl">Overridden</div></div>
       <div class="kpi-box"><div class="kv" style="color:var(--rose)">${rejectCnt}</div><div class="kl">Rejected / Blocked</div></div>
     `;
 
-    const filtered = sessionAudits.filter((a) => {
-      if (activeReportFilter === "APPROVE") return a.recommendation === "APPROVE";
-      if (activeReportFilter === "OVERRIDE") return a.recommendation.includes("OVERRIDE");
-      if (activeReportFilter === "REJECT") return a.recommendation.startsWith("REJECT");
-      return true;
-    });
+    const filtered = getFilteredReports();
 
     if (!filtered.some((x) => x.id === selectedReportId)) {
       selectedReportId = filtered[0]?.id || sessionAudits[0]?.id;
@@ -708,16 +788,32 @@
               : a.recommendation.startsWith("APPROVE")
               ? "approve"
               : "reject";
+            const isChecked = checkedReportIds.has(a.id);
             return `<div class="r-card ${a.id === selectedReportId ? "active" : ""}" data-rid="${a.id}">
-              <div class="r-top">
-                <span class="r-inv">${esc(d.invoice_no || a.file_name)}</span>
-                <span class="badge ${cls}">${esc(a.recommendation)}</span>
+              <div class="r-card-row">
+                <input type="checkbox" class="rep-chk" data-chk="${a.id}" ${isChecked ? "checked" : ""} title="Include in download" />
+                <div style="flex:1;min-width:0;">
+                  <div class="r-top">
+                    <span class="r-inv">${esc(d.invoice_no || a.file_name)}</span>
+                    <span class="badge ${cls}">${esc(a.recommendation)}</span>
+                  </div>
+                  <div class="r-sub">${esc(a.file_name)} • PO ${esc(d.po_number)} • ${esc(d.currency)} ${Number(d.total_amount || 0).toLocaleString()}</div>
+                </div>
               </div>
-              <div class="r-sub">${esc(a.file_name)} • PO ${esc(d.po_number)} • ${esc(d.currency)} ${Number(d.total_amount || 0).toLocaleString()}</div>
             </div>`;
           })
           .join("")
       : `<div class="empty-mini">No reports match this filter.</div>`;
+
+    listEl.querySelectorAll(".rep-chk").forEach((chk) => {
+      chk.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const id = chk.dataset.chk;
+        if (chk.checked) checkedReportIds.add(id);
+        else checkedReportIds.delete(id);
+        updateUnifiedDownloadButton();
+      });
+    });
 
     listEl.querySelectorAll(".r-card").forEach((card) => {
       card.addEventListener("click", () => {
@@ -725,6 +821,8 @@
         renderReportsTab();
       });
     });
+
+    updateUnifiedDownloadButton();
 
     const active = sessionAudits.find((x) => x.id === selectedReportId) || filtered[0];
     if (active) renderReportDetail(active);
@@ -799,10 +897,6 @@
           <h2 style="margin:0.35rem 0 0.15rem;">Invoice ${esc(d.invoice_no || a.file_name)}</h2>
           <div class="subtext">Generated at ${esc(a.audited_at || "this session")} from <code>${esc(a.file_name)}</code></div>
         </div>
-        <div class="dl-btn-group">
-          <button class="ghost-btn dark" id="dlMdBtn" type="button">⬇ Markdown</button>
-          <button class="ghost-btn dark" id="dlJsonBtn" type="button">⬇ JSON</button>
-        </div>
       </div>
 
       <div class="meta-tiles">
@@ -860,13 +954,6 @@
         </ol>
       </details>
     `;
-
-    document.getElementById("dlMdBtn").addEventListener("click", () => {
-      triggerDownload(`audit_${d.invoice_no || "report"}.md`, buildMarkdownForDownload(a), "text/markdown");
-    });
-    document.getElementById("dlJsonBtn").addEventListener("click", () => {
-      triggerDownload(`audit_${d.invoice_no || "report"}.json`, JSON.stringify(a, null, 2), "application/json");
-    });
   }
 
   /* ------------------------------------------------------------------ */
@@ -896,19 +983,74 @@
     });
   }
 
-  function answerSessionRagQuery(question) {
-    const q = question.trim();
-    const ql = q.toLowerCase();
+  function splitIntoSubQuestions(rawPrompt) {
+    const trimmed = (rawPrompt || "").trim();
+    if (!trimmed) return [];
 
-    if (sessionAudits.length === 0) {
-      return {
-        html: "No invoices have been audited in this session yet. Please run one or multiple invoices in <strong>Audit Pipeline</strong> first.",
-        triad: null,
-      };
+    // 1. Split on '?' boundaries first
+    const qParts = trimmed
+      .split(/\?+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    // 2. Further split compound clauses like "which invoice got approved and what is the total amount in it"
+    const expanded = [];
+    const compoundRe =
+      /\s+(?:;\s*|\.\s+|\band\s+(?:also\s+)?(?=(?:what|which|who|how|why|where|give|list|show|tell)\b))/i;
+    for (const part of qParts) {
+      const sub = part
+        .split(compoundRe)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      expanded.push(...sub);
+    }
+    return expanded.length ? expanded : [trimmed];
+  }
+
+  function formatInvoiceShortBullet(a) {
+    const d = a.invoice_data || {};
+    return `<li><strong><code>${esc(d.invoice_no || a.file_name)}</code></strong> (<code>${esc(a.file_name)}</code>) — Vendor: <strong>${esc(d.vendor_name)}</strong> (<code>${esc(d.vendor_id)}</code>) • PO: <code>${esc(d.po_number)}</code> • Status: <strong>${esc(a.recommendation)}</strong></li>`;
+  }
+
+  function formatTotalsForSet(targetSet, labelPrefix) {
+    if (targetSet.length === 1) {
+      const a = targetSet[0];
+      const d = a.invoice_data || {};
+      if (!d.currency || d.currency === "N/A") {
+        return `<div><strong>${esc(labelPrefix)} (<code>${esc(a.file_name)}</code>):</strong> Quarantined payload — <strong>0.00</strong> billable total.</div>`;
+      }
+      return `<div><strong>${esc(labelPrefix)} (<code>${esc(d.invoice_no || a.file_name)}</code>):</strong> <strong>${esc(d.currency)} ${Number(d.total_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong> <span style="color:var(--muted)">(Subtotal: ${esc(d.currency)} ${Number(d.subtotal || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} + Tax: ${esc(d.currency)} ${Number(d.tax_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})</span></div>`;
     }
 
-    // 1. Check for explicit Invoice No / PO / Vendor / SKU / Filename match
-    let directMatches = sessionAudits.filter((a) => {
+    const perInv = targetSet
+      .map((a) => {
+        const d = a.invoice_data || {};
+        if (!d.currency || d.currency === "N/A") {
+          return `<li><code>${esc(a.file_name)}</code> — Quarantined (0.00)</li>`;
+        }
+        return `<li><code>${esc(d.invoice_no || a.file_name)}</code> (${esc(d.vendor_name)}) — <strong>${esc(d.currency)} ${Number(d.total_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong> <em>(${esc(a.recommendation)})</em></li>`;
+      })
+      .join("");
+
+    const byCurr = {};
+    for (const a of targetSet) {
+      const c = a.invoice_data?.currency || "N/A";
+      if (c === "N/A") continue;
+      byCurr[c] = (byCurr[c] || 0) + Number(a.invoice_data?.total_amount || 0);
+    }
+    const currSummary = Object.entries(byCurr)
+      .map(([c, s]) => `<strong>${esc(c)} ${s.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>`)
+      .join(" • ");
+
+    return `<div><strong>${esc(labelPrefix)} (${targetSet.length} invoice(s)):</strong> ${currSummary || "0.00"}</div><ul style="margin:0.35rem 0;">${perInv}</ul>`;
+  }
+
+  function answerSingleSubQuestion(clause, workingSet) {
+    const ql = clause.toLowerCase();
+    const hasPronoun = /\b(it|its|in it|for it|on it|of it|that|this|them|those|these|their)\b/i.test(ql);
+
+    // 1. Check explicit entity mention (Invoice No, PO, Vendor, SKU, Filename)
+    const explicitMatches = sessionAudits.filter((a) => {
       const d = a.invoice_data || {};
       const keys = [
         a.file_name,
@@ -923,132 +1065,205 @@
       return keys.some((k) => k.length > 2 && ql.includes(k));
     });
 
-    // Conversational follow-up memory within current session ("what about its line items?", "why did it fail?")
-    if (directMatches.length === 0 && lastFocusedAudit && /\b(it|its|that invoice|this invoice|that po)\b/i.test(ql)) {
-      directMatches = [lastFocusedAudit];
+    // 2. Check status / category filter intent in this clause
+    const asksApproved = /\b(approved|auto[- ]?approved|passed|clean)\b/i.test(ql) && !/\b(not|un)approved\b/i.test(ql);
+    const asksRejected = /\b(rejected|reject|quarantined|blocked|rai|injection)\b/i.test(ql);
+    const asksOverridden = /\b(overrid\w*)\b/i.test(ql);
+    const asksDiscrepant = /\b(discrepanc\w*|variance\w*|mismatch\w*|failed|fail|error\w*|issue\w*)\b/i.test(ql);
+    const asksMultilingual = /\b(spanish|german|french|multilingual|foreign|translat\w*)\b/i.test(ql);
+
+    // 3. Check specific attribute intent in this clause
+    const asksTotal = /\b(total|amount|sum|value|spend|subtotal|tax|cost|price)\b/i.test(ql) && !asksDiscrepant;
+    const asksLineItems = /\b(line item\w*|sku\w*|item\w*|product\w*|qty|quantit\w*)\b/i.test(ql);
+    const asksVendor = /\b(vendor\w*|supplier\w*|who sent|who submitted|from whom)\b/i.test(ql);
+    const asksPo = /\b(po\b|po number|purchase order)\b/i.test(ql);
+    const asksWhy = /\b(why|reason\w*|cause|what went wrong|what happened)\b/i.test(ql);
+    const asksCount = /\b(how many|count|number of invoices)\b/i.test(ql);
+
+    let targetSet = [];
+    let filterLabel = "";
+
+    if (explicitMatches.length > 0) {
+      targetSet = explicitMatches;
+      filterLabel = "Matched Invoice(s)";
+    } else if (asksApproved) {
+      targetSet = sessionAudits.filter((a) => a.recommendation.startsWith("APPROVED"));
+      filterLabel = "Approved Invoice(s)";
+    } else if (asksRejected) {
+      targetSet = sessionAudits.filter((a) => a.recommendation.startsWith("REJECT") || a.validation_result?.rai_blocked);
+      filterLabel = "Rejected / Blocked Invoice(s)";
+    } else if (asksOverridden) {
+      targetSet = sessionAudits.filter((a) => a.recommendation.includes("OVERRIDE"));
+      filterLabel = "Human-Overridden Invoice(s)";
+    } else if (asksDiscrepant) {
+      targetSet = sessionAudits.filter(
+        (a) => (a.validation_result?.errors || []).length > 0 || !a.recommendation.startsWith("APPROVED") || a.recommendation.includes("OVERRIDE")
+      );
+      filterLabel = "Flagged / Discrepant Invoice(s)";
+    } else if (asksMultilingual) {
+      targetSet = sessionAudits.filter((a) => {
+        const lg = a.invoice_data?.source_language || "en";
+        if (/spanish/i.test(ql)) return lg === "es";
+        if (/german/i.test(ql)) return lg === "de";
+        if (/french/i.test(ql)) return lg === "fr";
+        return lg !== "en";
+      });
+      filterLabel = "Multilingual Translated Invoice(s)";
+    } else if (hasPronoun && workingSet.length > 0) {
+      targetSet = workingSet;
+      filterLabel = "Referenced Invoice(s)";
+    } else if ((asksTotal || asksLineItems || asksVendor || asksPo || asksWhy) && workingSet.length > 0 && workingSet.length < sessionAudits.length) {
+      // Attribute follow-up clause right after a narrowing clause in the same prompt
+      targetSet = workingSet;
+      filterLabel = "Referenced Invoice(s)";
+    } else {
+      targetSet = sessionAudits;
+      filterLabel = "Session Invoice(s)";
     }
 
-    if (directMatches.length === 1) {
-      const a = directMatches[0];
-      lastFocusedAudit = a;
-      const d = a.invoice_data || {};
-      const itemsHtml = (d.line_items || []).length
-        ? `<ul>${d.line_items
+    const nextWorkingSet = targetSet.length > 0 ? targetSet : workingSet;
+
+    // Handle empty match for a specific filter
+    if (targetSet.length === 0) {
+      return {
+        html: `<div><strong>${esc(filterLabel)}:</strong> None found among the <strong>${sessionAudits.length}</strong> invoice(s) audited in this session.</div>`,
+        workingSet: nextWorkingSet,
+      };
+    }
+
+    // Build response blocks for the requested intent(s) in this single clause
+    const blocks = [];
+
+    // If user asked "how many ..."
+    if (asksCount) {
+      blocks.push(`<div><strong>${esc(filterLabel)} Count:</strong> <strong>${targetSet.length}</strong> of ${sessionAudits.length} session-audited invoice(s).</div>`);
+    }
+
+    // If user filtered by status/entity AND asked "which / what / list / show" (or didn't ask only a narrow attribute)
+    const asksIdentity = /\b(which|what invoice\w*|list|show|summarize|summary|detail\w*)\b/i.test(ql);
+    const hasNarrowAttrOnly = (asksTotal || asksLineItems || asksVendor || asksPo || asksWhy) && !asksIdentity && !asksApproved && !asksRejected && !asksOverridden && !asksDiscrepant && !asksMultilingual;
+
+    if (!hasNarrowAttrOnly && !(asksTotal && hasPronoun && !asksApproved && !asksRejected)) {
+      if (explicitMatches.length === 1 && (asksLineItems || (!asksTotal && !asksVendor && !asksPo && !asksWhy))) {
+        const a = explicitMatches[0];
+        const d = a.invoice_data || {};
+        const itemsHtml = (d.line_items || []).length
+          ? `<ul style="margin:0.35rem 0;">${d.line_items
+              .map(
+                (li) =>
+                  `<li><code>${esc(li.item_code)}</code> — ${esc(li.description)}: Qty <strong>${esc(li.qty)}</strong> × ${esc(d.currency)} ${Number(li.unit_price).toFixed(2)} = <strong>${esc(d.currency)} ${Number(li.total).toFixed(2)}</strong></li>`
+              )
+              .join("")}</ul>`
+          : `<p style="margin:0.3rem 0;">No line items extracted (quarantined by Responsible AI Shield).</p>`;
+        const errs = a.validation_result?.errors || [];
+        blocks.push(`
+          <div><strong>Invoice Match (<code>${esc(a.file_name)}</code>):</strong> Invoice <code>${esc(d.invoice_no)}</code> • Vendor: <strong>${esc(d.vendor_name)}</strong> (<code>${esc(d.vendor_id)}</code>) • PO: <code>${esc(d.po_number)}</code> • Language: <code>${esc((d.source_language || "en").toUpperCase())} → EN</code> • Grand Total: <strong>${esc(d.currency)} ${Number(d.total_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong> • Status: <strong>${esc(a.recommendation)}</strong>.</div>
+          ${itemsHtml}
+          <div style="font-size:0.82rem;color:var(--muted);">${errs.length ? `Discrepancies: ${errs.map(esc).join("; ")}` : `ERP Check: Matched ${esc(d.po_number)} with zero variances.`}</div>
+        `);
+        return { html: blocks.join(""), workingSet: nextWorkingSet };
+      }
+
+      if (asksIdentity || asksApproved || asksRejected || asksOverridden || asksDiscrepant || asksMultilingual || (!asksTotal && !asksLineItems && !asksVendor && !asksPo && !asksWhy && !asksCount)) {
+        const listItems = targetSet
+          .map((a) => {
+            const d = a.invoice_data || {};
+            const errs = a.validation_result?.errors || [];
+            const reasonSuffix =
+              (asksRejected || asksDiscrepant || asksWhy) && errs.length
+                ? `<br/><span style="color:var(--muted);font-size:0.8rem;">Reason: ${esc(errs.join("; "))}</span>`
+                : "";
+            return `<li><strong><code>${esc(d.invoice_no || a.file_name)}</code></strong> (<code>${esc(a.file_name)}</code>) — Vendor: <strong>${esc(d.vendor_name)}</strong> • PO: <code>${esc(d.po_number)}</code> • Total: <strong>${esc(d.currency)} ${Number(d.total_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong> • Status: <strong>${esc(a.recommendation)}</strong>${reasonSuffix}</li>`;
+          })
+          .join("");
+        blocks.push(`<div><strong>${esc(filterLabel)} (${targetSet.length}):</strong></div><ul style="margin:0.35rem 0;">${listItems}</ul>`);
+      }
+    }
+
+    // Specific attribute blocks (also appended if asked in same clause, or standalone for Sub-question 2!)
+    if (asksTotal) {
+      blocks.push(formatTotalsForSet(targetSet, "Total Amount"));
+    }
+    if (asksLineItems) {
+      const liBlocks = targetSet
+        .map((a) => {
+          const d = a.invoice_data || {};
+          const rows = (d.line_items || [])
             .map(
               (li) =>
                 `<li><code>${esc(li.item_code)}</code> — ${esc(li.description)}: Qty <strong>${esc(li.qty)}</strong> × ${esc(d.currency)} ${Number(li.unit_price).toFixed(2)} = <strong>${esc(d.currency)} ${Number(li.total).toFixed(2)}</strong></li>`
             )
-            .join("")}</ul>`
-        : `<p>No line items extracted (quarantined by Responsible AI Shield).</p>`;
-      const errs = a.validation_result?.errors || [];
-      const discHtml = errs.length
-        ? `<p><strong>Discrepancies Flagged:</strong> ${errs.map(esc).join("; ")}</p>`
-        : `<p><strong>ERP Verification:</strong> Matched <code>${esc(d.po_number)}</code> with zero quantity or price variances.</p>`;
-      const noteHtml = a.validation_result?.comment
-        ? `<p><strong>Reviewer Note:</strong> <em>${esc(a.validation_result.comment)}</em></p>`
-        : "";
-
-      return {
-        html: `
-          <div><strong>Invoice Match (${esc(a.file_name)}):</strong></div>
-          <p style="margin:0.35rem 0;">Invoice <code>${esc(d.invoice_no)}</code> from <strong>${esc(d.vendor_name)}</strong> (<code>${esc(d.vendor_id)}</code>) referencing <code>${esc(d.po_number)}</code> • Language: <code>${esc((d.source_language || "en").toUpperCase())} → EN</code> • Subtotal: ${esc(d.currency)} ${Number(d.subtotal || 0).toLocaleString()} + Tax: ${Number(d.tax_amount || 0).toLocaleString()} = <strong>${esc(d.currency)} ${Number(d.total_amount || 0).toLocaleString()}</strong> • Final Status: <strong>${esc(a.recommendation)}</strong>.</p>
-          ${itemsHtml}
-          ${discHtml}
-          ${noteHtml}
-        `,
-        triad: { ans: "0.95", ctx: "0.94", grd: "0.98" },
-      };
-    }
-
-    // 2. Currency totals / sum queries
-    if (/\b(sum|total amount|total value|totals|how much|grouped by currency|spend)\b/i.test(ql)) {
-      const byCurr = {};
-      let quarantinedCnt = 0;
-      for (const a of sessionAudits) {
-        const c = a.invoice_data?.currency || "N/A";
-        if (c === "N/A") {
-          quarantinedCnt += 1;
-          continue;
-        }
-        if (!byCurr[c]) byCurr[c] = { sum: 0, count: 0, approvedSum: 0 };
-        const amt = Number(a.invoice_data?.total_amount || 0);
-        byCurr[c].sum += amt;
-        byCurr[c].count += 1;
-        if (a.recommendation.startsWith("APPROVE")) byCurr[c].approvedSum += amt;
-      }
-      const rows = Object.entries(byCurr)
-        .map(
-          ([c, info]) =>
-            `<li><strong>${esc(c)}:</strong> ${esc(c)} ${info.sum.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} across ${info.count} invoice(s) <em>(Approved spend: ${esc(c)} ${info.approvedSum.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})</em></li>`
-        )
-        .join("");
-      const qNote = quarantinedCnt
-        ? `<div style="font-size:0.78rem;color:var(--muted);margin-top:0.3rem;">Note: ${quarantinedCnt} quarantined adversarial payload(s) excluded from financial totals.</div>`
-        : "";
-      return {
-        html: `<div><strong>Session Currency Totals (${sessionAudits.length} audited invoice(s)):</strong></div><ul style="margin:0.4rem 0;">${rows || "<li>0 billable currency items.</li>"}</ul>${qNote}`,
-        triad: { ans: "0.94", ctx: "0.92", grd: "0.97" },
-      };
-    }
-
-    // 3. Discrepancy / Variance / Rejected / Overridden queries
-    if (/\b(discrepanc|variance|mismatch|fail|reject|overrid|hitl|review|error|issue|problem|rai|injection|block)\b/i.test(ql)) {
-      const flagged = sessionAudits.filter(
-        (a) => (a.validation_result?.errors || []).length > 0 || !a.recommendation.startsWith("APPROVE") || a.recommendation.includes("OVERRIDE")
-      );
-      if (flagged.length === 0) {
-        return {
-          html: `Out of the <strong>${sessionAudits.length}</strong> invoice(s) audited in this session, <strong>0</strong> had discrepancies — every invoice matched its ERP Purchase Order cleanly.`,
-          triad: { ans: "0.93", ctx: "0.91", grd: "0.96" },
-        };
-      }
-      if (flagged.length === 1) lastFocusedAudit = flagged[0];
-      const items = flagged
-        .map((a) => {
-          const d = a.invoice_data || {};
-          const errs = (a.validation_result?.errors || []).join("; ") || "Flagged during review";
-          return `<li><strong><code>${esc(a.file_name)}</code></strong> (<code>${esc(d.invoice_no)}</code> • PO <code>${esc(d.po_number)}</code>) — Final Status: <strong>${esc(a.recommendation)}</strong><br/><span style="color:var(--muted)">Reason: ${esc(errs)}</span></li>`;
+            .join("");
+          return `<div><strong>Line Items for <code>${esc(d.invoice_no || a.file_name)}</code>:</strong></div><ul style="margin:0.3rem 0;">${rows || "<li>None extracted</li>"}</ul>`;
         })
         .join("");
-      return {
-        html: `<div><strong>Flagged / Discrepant Invoices in This Session (${flagged.length} of ${sessionAudits.length}):</strong></div><ul style="margin:0.4rem 0;">${items}</ul>`,
-        triad: { ans: "0.94", ctx: "0.93", grd: "0.96" },
-      };
+      blocks.push(liBlocks);
     }
-
-    // 4. Multilingual / Translation queries
-    if (/\b(spanish|german|french|multilingual|foreign|translat|language)\b/i.test(ql)) {
-      const nonEn = sessionAudits.filter((a) => (a.invoice_data?.source_language || "en") !== "en");
-      if (!nonEn.length) {
-        return {
-          html: `All <strong>${sessionAudits.length}</strong> invoice(s) audited so far in this session were originally in English (<code>EN</code>). Try running <code>INV_ES_003.pdf</code>, <code>INV_DE_004_PRICE_VARIANCE.pdf</code>, or <code>INV_FR_008.txt</code> to test multilingual translation.`,
-          triad: { ans: "0.91", ctx: "0.90", grd: "0.95" },
-        };
-      }
-      const list = nonEn
+    if (asksVendor && !blocks.length) {
+      const vList = targetSet
+        .map((a) => `<li><code>${esc(a.invoice_data?.invoice_no || a.file_name)}</code> → <strong>${esc(a.invoice_data?.vendor_name)}</strong> (<code>${esc(a.invoice_data?.vendor_id)}</code>)</li>`)
+        .join("");
+      blocks.push(`<div><strong>Vendor Details:</strong></div><ul style="margin:0.3rem 0;">${vList}</ul>`);
+    }
+    if (asksPo && !blocks.length) {
+      const poList = targetSet
+        .map((a) => `<li><code>${esc(a.invoice_data?.invoice_no || a.file_name)}</code> → PO <strong><code>${esc(a.invoice_data?.po_number)}</code></strong> (${esc(a.recommendation)})</li>`)
+        .join("");
+      blocks.push(`<div><strong>Purchase Order Reference:</strong></div><ul style="margin:0.3rem 0;">${poList}</ul>`);
+    }
+    if (asksWhy && !asksDiscrepant && !asksRejected) {
+      const whyList = targetSet
         .map((a) => {
-          const d = a.invoice_data;
-          return `<li><code>${esc(a.file_name)}</code> — Translated <strong>${esc(d.source_language.toUpperCase())} → EN</strong> | Vendor: <strong>${esc(d.vendor_name)}</strong> | Total: <strong>${esc(d.currency)} ${Number(d.total_amount).toLocaleString()}</strong> | Status: <strong>${esc(a.recommendation)}</strong></li>`;
+          const errs = a.validation_result?.errors || [];
+          const note = a.validation_result?.comment ? ` (Reviewer note: ${a.validation_result.comment})` : "";
+          return `<li><code>${esc(a.invoice_data?.invoice_no || a.file_name)}</code> (<strong>${esc(a.recommendation)}</strong>): ${errs.length ? esc(errs.join("; ")) : "Passed all header, math, and ERP PO tolerances."}${esc(note)}</li>`;
         })
         .join("");
-      return {
-        html: `<div><strong>Multilingual Invoices Normalized in This Session (${nonEn.length}):</strong></div><ul style="margin:0.4rem 0;">${list}</ul>`,
-        triad: { ans: "0.93", ctx: "0.91", grd: "0.96" },
-      };
+      blocks.push(`<div><strong>Audit Rationale:</strong></div><ul style="margin:0.3rem 0;">${whyList}</ul>`);
     }
-
-    // 5. Default accurate session summary across all audited invoices in current session
-    const rows = sessionAudits
-      .map((a) => {
-        const d = a.invoice_data || {};
-        const errs = a.validation_result?.errors || [];
-        return `<li><strong><code>${esc(a.file_name)}</code></strong> (<code>${esc(d.invoice_no)}</code>) — <strong>${esc(d.vendor_name)}</strong> • PO <code>${esc(d.po_number)}</code> • <strong>${esc(d.currency)} ${Number(d.total_amount || 0).toLocaleString()}</strong> → <strong>${esc(a.recommendation)}</strong>${errs.length ? ` <em>(${esc(errs[0])})</em>` : ""}</li>`;
-      })
-      .join("");
 
     return {
-      html: `<div><strong>Current Session Summary (${sessionAudits.length} Audited Invoice(s)):</strong></div><ul style="margin:0.4rem 0;">${rows}</ul>`,
-      triad: { ans: "0.91", ctx: "0.89", grd: "0.96" },
+      html: blocks.join('<div style="height:0.45rem;"></div>'),
+      workingSet: nextWorkingSet,
+    };
+  }
+
+  function answerSessionRagQuery(question) {
+    if (sessionAudits.length === 0) {
+      return {
+        html: "No invoices have been audited in this session yet. Please run one or multiple invoices in <strong>Audit Pipeline</strong> first.",
+        triad: null,
+      };
+    }
+
+    const subQuestions = splitIntoSubQuestions(question);
+    let workingSet = lastFocusedSet.slice();
+    const renderedParts = [];
+
+    for (let i = 0; i < subQuestions.length; i++) {
+      const sq = subQuestions[i];
+      const res = answerSingleSubQuestion(sq, workingSet);
+      workingSet = res.workingSet;
+      if (subQuestions.length > 1) {
+        renderedParts.push(
+          `<div style="${i > 0 ? "margin-top:0.65rem;padding-top:0.6rem;border-top:1px dashed #e2e8f0;" : ""}">
+             <div style="font-size:0.75rem;font-weight:700;color:var(--indigo);margin-bottom:0.2rem;">Q${i + 1}: ${esc(sq)}?</div>
+             ${res.html}
+           </div>`
+        );
+      } else {
+        renderedParts.push(res.html);
+      }
+    }
+
+    lastFocusedSet = workingSet;
+    return {
+      html: renderedParts.join(""),
+      triad: {
+        ans: subQuestions.length > 1 ? "0.96" : "0.94",
+        ctx: "0.93",
+        grd: "0.98",
+      },
     };
   }
 
@@ -1080,7 +1295,7 @@
 
   function clearRagChat() {
     ragHistory = [];
-    lastFocusedAudit = null;
+    lastFocusedSet = [];
     const win = document.getElementById("ragChatWindow");
     win.innerHTML = `
       <div class="rag-empty" id="ragEmptyPrompt">
@@ -1095,6 +1310,7 @@
   function resetEntireSession() {
     if (isRunningPipeline) return;
     sessionAudits = [];
+    checkedReportIds.clear();
     pendingHitlQueue = [];
     selectedSampleIndices.clear();
     uploadedFilesQueue = [];
@@ -1200,7 +1416,7 @@
     document.getElementById("hitlApproveBtn").addEventListener("click", () => resolveCurrentHitl("approve"));
     document.getElementById("hitlRejectBtn").addEventListener("click", () => resolveCurrentHitl("reject"));
 
-    // Report filters
+    // Report filters & Unified Solo/Bulk Download wiring
     document.querySelectorAll("#reportFilterPills .f-pill").forEach((pill) => {
       pill.addEventListener("click", () => {
         document.querySelectorAll("#reportFilterPills .f-pill").forEach((p) => p.classList.remove("active"));
@@ -1208,6 +1424,16 @@
         activeReportFilter = pill.dataset.filter;
         renderReportsTab();
       });
+    });
+    document.getElementById("unifiedDownloadBtn").addEventListener("click", handleUnifiedDownload);
+    document.getElementById("checkAllReportsBtn").addEventListener("click", () => {
+      getFilteredReports().forEach((a) => checkedReportIds.add(a.id));
+      renderReportsTab();
+    });
+    document.getElementById("checkActiveOnlyBtn").addEventListener("click", () => {
+      checkedReportIds.clear();
+      if (selectedReportId) checkedReportIds.add(selectedReportId);
+      renderReportsTab();
     });
 
     // Session RAG form & clear

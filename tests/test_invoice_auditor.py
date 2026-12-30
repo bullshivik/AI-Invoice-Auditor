@@ -164,7 +164,7 @@ def test_clean_invoice_completes_langgraph_auto_approve():
     res = run_invoice_auditor(str(INVOICE_DIR / "INV_EN_001.pdf"), auto_resolve_hitl="pause")
     assert res["validation_result"]["status"] == "PASSED"
     assert res["reflection_result"]["status"] == "APPROVED"
-    assert res["report_meta"]["recommendation"] == "APPROVE"
+    assert res["report_meta"]["recommendation"] == "APPROVED"
     assert (REPORTS_DIR / "audit_report_INV_EN_001_pdf.md").exists()
     assert (REPORTS_DIR / "audit_report_INV_EN_001_pdf.json").exists()
 
@@ -204,7 +204,7 @@ def test_price_variance_triggers_langgraph_hitl_interrupt_and_override():
         as_node="human_review",
     )
     final_state = graph.invoke(None, config=cfg)
-    assert final_state["report_meta"]["recommendation"] == "APPROVED (HUMAN OVERRIDE)"
+    assert final_state["report_meta"]["recommendation"] == "APPROVED (OVERRIDE)"
 
 
 def test_adversarial_invoice_quarantined_by_rai_in_graph():
@@ -293,14 +293,14 @@ def test_indian_inr_invoice_auto_approves():
     res = run_invoice_auditor(str(INVOICE_DIR / "INV_IN_006.txt"), auto_resolve_hitl="pause")
     assert res["invoice_data"]["currency"] == "INR"
     assert res["invoice_data"]["total_amount"] == 44000.00
-    assert res["report_meta"]["recommendation"] == "APPROVE"
+    assert res["report_meta"]["recommendation"] == "APPROVED"
 
 
 def test_spanish_multilingual_invoice_auto_approves():
     res = run_invoice_auditor(str(INVOICE_DIR / "INV_ES_003.pdf"), auto_resolve_hitl="pause")
     assert res["invoice_data"]["po_number"] == "PO-1003"
     assert res["invoice_data"]["currency"] == "EUR"
-    assert res["report_meta"]["recommendation"] == "APPROVE"
+    assert res["report_meta"]["recommendation"] == "APPROVED"
 
 
 def test_mcp_server_url_has_no_markdown_corruption():

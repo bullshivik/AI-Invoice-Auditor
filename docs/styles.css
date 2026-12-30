@@ -621,11 +621,70 @@ body {
 .empty-hero p { margin: 0 auto 1.1rem; color: var(--muted); font-size: 0.9rem; max-width: 470px; }
 
 /* Tab 2: Reports & Dynamic ERP Comparison */
-.kpi-strip {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 0.85rem;
+.reports-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: stretch;
+  gap: 1rem;
   margin-bottom: 1rem;
+  flex-wrap: wrap;
+}
+.kpi-strip {
+  flex: 1;
+  min-width: 280px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+.unified-dl-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.65rem 0.85rem;
+}
+.fmt-select {
+  padding: 0.52rem 0.65rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink-2);
+  background: #f8fafc;
+}
+.unified-dl-btn {
+  border: none;
+  border-radius: 9px;
+  padding: 0.58rem 1rem;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #fff;
+  background: linear-gradient(135deg, var(--indigo) 0%, var(--cyan) 100%);
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.22);
+}
+.unified-dl-btn:hover { opacity: 0.94; }
+
+.sel-helper-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.55rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid #f1f5f9;
+}
+.r-card-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+}
+.r-card-row input[type="checkbox"] {
+  margin-top: 0.22rem;
+  accent-color: var(--indigo);
+  cursor: pointer;
 }
 .kpi-box {
   background: var(--surface);

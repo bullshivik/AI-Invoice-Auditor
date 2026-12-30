@@ -232,6 +232,22 @@ with tab_reports:
     if not st.session_state.session_audits:
         st.info("No audit reports generated in this session yet. Run single or bulk invoices in **Tab 1 (Audit Pipeline)** first.")
     else:
+        combined_md = "\n\n---\n\n".join(rep["markdown"] for rep in st.session_state.session_audits)
+        dl_label = (
+            "⬇ Download Audit Report (.md)"
+            if len(st.session_state.session_audits) == 1
+            else f"⬇ Download Bulk Audit Reports ({len(st.session_state.session_audits)} Invoices)"
+        )
+        st.download_button(
+            label=dl_label,
+            data=combined_md,
+            file_name=(
+                f"audit_{st.session_state.session_audits[0]['file_name']}.md"
+                if len(st.session_state.session_audits) == 1
+                else f"bulk_audit_reports_{len(st.session_state.session_audits)}.md"
+            ),
+            mime="text/markdown",
+        )
         for rep in st.session_state.session_audits:
             d = rep["invoice_data"]
             with st.expander(

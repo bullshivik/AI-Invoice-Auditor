@@ -51,11 +51,11 @@ class ReportingAgent:
         confidence_score = round(max(0.10, min(0.96, base_conf)), 2)
 
         if rai_blocked or explicitly_rejected:
-            recommendation = "REJECT"
+            recommendation = "REJECTED"
         elif status == "PASSED" and not ui_override:
-            recommendation = "APPROVE"
+            recommendation = "APPROVED"
         elif status == "PASSED" and ui_override:
-            recommendation = "APPROVED (HUMAN OVERRIDE)"
+            recommendation = "APPROVED (OVERRIDE)"
         else:
             recommendation = "MANUAL REVIEW"
 
@@ -83,10 +83,10 @@ class ReportingAgent:
         missing_md = "\n".join(f"- `{mf}`" for mf in missing_fields) if missing_fields else "- None"
 
         reasons = []
-        if recommendation == "APPROVE":
+        if recommendation == "APPROVED":
             reasons.append(f"All header, arithmetic, and ERP `{po_number}` line-item tolerance rules passed.")
             reasons.append(f"Language normalization ({source_lang} -> EN) achieved {confidence_score:.2f} confidence.")
-        elif recommendation == "APPROVED (HUMAN OVERRIDE)":
+        elif recommendation == "APPROVED (OVERRIDE)":
             reasons.append("Flagged discrepancies were reviewed and overridden via Human-in-the-Loop (HITL) control.")
             if auditor_comment:
                 reasons.append(f"Auditor remark: *{auditor_comment}*")

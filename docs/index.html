@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AI Invoice Auditor — Multi-Agent Audit Pipeline &amp; Session RAG</title>
-  <link rel="stylesheet" href="./styles.css?v=2" />
+  <link rel="stylesheet" href="./styles.css?v=4" />
 </head>
 <body>
   <!-- Top Hero Navigation Bar -->
@@ -29,9 +29,6 @@
         <button class="ghost-btn" id="resetSessionBtn" type="button" title="Clears session reports &amp; RAG memory">
           🔄 Reset Session
         </button>
-        <a class="gh-link" href="https://github.com/bullshivik/AI-Invoice-Auditor" target="_blank" rel="noopener noreferrer">
-          GitHub ↗
-        </a>
       </div>
     </div>
   </header>
@@ -170,15 +167,33 @@
 
       <!-- Populated Dynamically After Pipeline Runs -->
       <div class="hidden" id="reportsContentWrap">
-        <div class="kpi-strip" id="reportsKpiStrip"></div>
+        <div class="reports-toolbar">
+          <div class="kpi-strip" id="reportsKpiStrip"></div>
+          <div class="unified-dl-bar">
+            <select id="downloadFormatSelect" class="fmt-select" aria-label="Report download format">
+              <option value="md">Markdown (.md)</option>
+              <option value="json">JSON (.json)</option>
+            </select>
+            <button class="unified-dl-btn" id="unifiedDownloadBtn" type="button">
+              ⬇ Download Report
+            </button>
+          </div>
+        </div>
 
         <div class="reports-layout">
           <div class="card report-list-card">
             <div class="filter-pills" id="reportFilterPills">
               <button class="f-pill active" data-filter="ALL" type="button">All</button>
-              <button class="f-pill" data-filter="APPROVE" type="button">Approved</button>
+              <button class="f-pill" data-filter="APPROVED" type="button">Approved</button>
               <button class="f-pill" data-filter="OVERRIDE" type="button">Overridden</button>
-              <button class="f-pill" data-filter="REJECT" type="button">Rejected</button>
+              <button class="f-pill" data-filter="REJECTED" type="button">Rejected</button>
+            </div>
+            <div class="sel-helper-row">
+              <span class="mini-note" id="reportCheckedCount">1 selected for download</span>
+              <div class="link-actions">
+                <button class="text-btn" id="checkAllReportsBtn" type="button">Select All</button>
+                <button class="text-btn muted-btn" id="checkActiveOnlyBtn" type="button">Only Current</button>
+              </div>
             </div>
             <div class="report-items" id="reportItemsList"></div>
           </div>
@@ -220,6 +235,6 @@
   </main>
 
   <div class="toast-container" id="toastContainer"></div>
-  <script src="./app.js?v=3"></script>
+  <script src="./app.js?v=4"></script>
 </body>
 </html>
