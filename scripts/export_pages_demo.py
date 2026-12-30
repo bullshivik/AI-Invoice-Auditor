@@ -5,9 +5,12 @@ interactive web UI mirrors the exact backend behavior with zero server/cloud key
 """
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 import yaml
+
+os.environ["AIA_OFFLINE_DETERMINISTIC"] = "1"
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:

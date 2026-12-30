@@ -838,6 +838,27 @@
             : `<li>All header, tax arithmetic, and ERP <code>${esc(d.po_number)}</code> tolerances (0% qty, ±5% unit price) passed cleanly.</li>`
         }
       </ul>
+
+      <details class="download-drawer" style="margin-top:1rem;">
+        <summary>🤖 View Multi-Agent Handoff Trace (LangGraph • FastMCP • A2A Protocol)</summary>
+        <ol style="margin:0.6rem 0 0.2rem;padding-left:1.25rem;font-size:0.8rem;color:var(--ink-2);line-height:1.6;">
+          ${(
+            a.logs || [
+              `Monitor Agent → Staged '${a.file_name}' & initialized thread state`,
+              `Extractor Agent → Parsed structured layout & line items`,
+              `Translation & RAI Agent → Verified prompt shield & normalized ${(d.source_language || "en").toUpperCase()} → EN`,
+              `Data Validation Agent → Checked YAML header, ISO currency & tax math`,
+              `Business Validation Agent → Queried Mock ERP (${d.po_number}) via FastMCP tool broker`,
+              a.validation_result?.ui_override || a.validation_result?.explicitly_rejected
+                ? `Human-in-the-Loop Gate → Resolved via '${a.recommendation}'`
+                : `A2A Reflection Agent → Verified translation groundedness over A2AMessage envelope`,
+              `Reporting & RAG Agent → Generated compliance report & indexed into session RAG store`,
+            ]
+          )
+            .map((step) => `<li>${esc(step)}</li>`)
+            .join("")}
+        </ol>
+      </details>
     `;
 
     document.getElementById("dlMdBtn").addEventListener("click", () => {

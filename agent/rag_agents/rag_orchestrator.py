@@ -1,5 +1,9 @@
+import json
+import os
 import re
 from typing import Dict, Any, List
+import litellm
+from configs.settings import LITELLM_MODEL, AWS_REGION
 from agent.rag_agents.indexing_agent import IndexingAgent
 from agent.rag_agents.retrieval_agent import RetrievalAgent
 from agent.rag_agents.generation_agent import GenerationAgent
@@ -13,7 +17,7 @@ class AugmentationAgent:
 
 
 class ReflectionAgentRAG:
-    """Computes calibrated RAG Triad scores (Answer Relevance, Context Relevance, Groundedness)."""
+    """Computes calibrated RAG Triad scores via LLM-as-a-Judge (with deterministic offline fallback)."""
 
     @observe(name="RAG-Evaluator Tool Execution")
     def rag_evaluator_tool(self, query: str, context: List[Dict[str, Any]], response: str) -> Dict[str, Any]:
@@ -24,6 +28,36 @@ class ReflectionAgentRAG:
                 "groundedness": 0.0,
                 "overall_score": 0.0,
             }
+
+        if os.getenv("AWS_ACCESS_KEY_ID") and os.getenv("AWS_SECRET_ACCESS_KEY"):
+            ctx_str = "\n".join(f"Source: {c.get('source')} | {c.get('text')}" for c in context[:3])
+            eval_prompt = (
+                "Evaluate this RAG response strictly on a 0.00-1.00 scale and return ONLY raw JSON with keys "
+                "answer_relevance, context_relevance, groundedness.\n"
+                f"Query: {query}\nContext:\n{ctx_str}\nAnswer:\n{response}"
+            )
+            try:
+                eval_res = litellm.completion(
+                    model=LITELLM_MODEL,
+                    messages=[{"role": "user", "content": eval_prompt}],
+                    temperature=0.0,
+                    aws_region_name=AWS_REGION,
+                )
+                cleaned = eval_res.choices[0].message.content.strip()
+                if cleaned.startswith("```"):
+                    cleaned = cleaned.split("```json")[-1].split("```")[0].strip()
+                metrics = json.loads(cleaned)
+                ar = round(float(metrics["answer_relevance"]), 2)
+                cr = round(float(metrics["context_relevance"]), 2)
+                gr = round(float(metrics["groundedness"]), 2)
+                return {
+                    "answer_relevance": ar,
+                    "context_relevance": cr,
+                    "groundedness": gr,
+                    "overall_score": round((ar + cr + gr) / 3.0, 2),
+                }
+            except Exception:
+                pass
 
         q_tokens = set(re.findall(r"[a-z0-9_-]{3,}", query.lower()))
         ans_tokens = set(re.findall(r"[a-z0-9_-]{3,}", response.lower()))

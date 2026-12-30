@@ -263,26 +263,31 @@ with tab_rag:
             with st.chat_message("user"):
                 st.markdown(q)
 
-            ql = q.lower()
-            matches = []
-            for rep in st.session_state.session_audits:
-                blob = json.dumps(rep).lower()
-                if any(tok in blob for tok in ql.split() if len(tok) > 2):
-                    matches.append(rep)
-            if not matches:
-                matches = st.session_state.session_audits
+            from agent.rag_agents.generation_agent import GenerationAgent
+            from agent.rag_agents.rag_orchestrator import ReflectionAgentRAG
 
-            lines = [f"**Session RAG Answer (across {len(matches)} matching audited invoice(s)):**", ""]
-            for m in matches:
-                d = m["invoice_data"]
-                errs = m["validation_result"].get("errors") or []
-                note = "; ".join(errs) if errs else "Matched ERP PO with zero discrepancies."
-                lines.append(
-                    f"- **`{m['file_name']}`** (`{d.get('invoice_no')}`) — Vendor: **{d.get('vendor_name')}** | "
-                    f"PO: `{d.get('po_number')}` | Total: **{d.get('currency')} {float(d.get('total_amount', 0)):,.2f}** | "
-                    f"Status: **{m['recommendation']}** ({note})"
-                )
-            ans = "\n".join(lines)
+            session_chunks = [
+                {
+                    "source": rep["file_name"],
+                    "score": 0.85,
+                    "text": rep["markdown"],
+                    "metadata": {
+                        **rep["invoice_data"],
+                        "recommendation": rep["recommendation"],
+                        "errors": rep["validation_result"].get("errors", []),
+                    },
+                }
+                for rep in st.session_state.session_audits
+            ]
+            gen = GenerationAgent()
+            evaluator = ReflectionAgentRAG()
+            ans = gen.response_synthesizer_tool(q, session_chunks)
+            triad = evaluator.rag_evaluator_tool(q, session_chunks, ans)
+
             with st.chat_message("assistant"):
                 st.markdown(ans)
+                c1, c2, c3 = st.columns(3)
+                c1.metric("Answer Relevance", f"{triad['answer_relevance']:.2f}")
+                c2.metric("Context Relevance", f"{triad['context_relevance']:.2f}")
+                c3.metric("Groundedness", f"{triad['groundedness']:.2f}")
             st.session_state.rag_chat.append({"role": "assistant", "content": ans})

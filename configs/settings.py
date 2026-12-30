@@ -1,7 +1,11 @@
 import os
 from pathlib import Path
+from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+if "PYTEST_CURRENT_TEST" not in os.environ and os.getenv("AIA_OFFLINE_DETERMINISTIC") != "1":
+    load_dotenv(BASE_DIR / ".env")
+
 INVOICE_DIR = BASE_DIR / "data" / "incoming"
 ERP_DATA_DIR = BASE_DIR / "data" / "ERP_mockdata"
 REPORTS_DIR = BASE_DIR / "reports"

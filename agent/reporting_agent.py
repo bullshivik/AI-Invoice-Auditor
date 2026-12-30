@@ -2,7 +2,8 @@ import json
 import os
 from datetime import datetime, timezone
 from typing import Dict, Any
-from configs.settings import REPORTS_DIR
+import litellm
+from configs.settings import REPORTS_DIR, LITELLM_MODEL, AWS_REGION
 from agent.telemetry import observe
 
 
@@ -96,10 +97,39 @@ class ReportingAgent:
                 reasons.append(f"Auditor remark: *{auditor_comment}*")
         reasons_md = "\n".join(f"- {r}" for r in reasons) or "- Standard compliance review completed."
 
+        exec_summary = (
+            f"Automated multi-agent compliance audit for invoice **{inv_no}** submitted by "
+            f"**{vendor_name}** (`{vendor_id}`) on **{inv_date}** referencing Purchase Order "
+            f"**{po_number}**. Final disposition: **{recommendation}** (Validation Status: `{status}`)."
+        )
+        if os.getenv("AWS_ACCESS_KEY_ID") and os.getenv("AWS_SECRET_ACCESS_KEY"):
+            try:
+                llm_res = litellm.completion(
+                    model=LITELLM_MODEL,
+                    messages=[
+                        {
+                            "role": "user",
+                            "content": (
+                                f"Write a concise 2-sentence executive financial audit summary in Markdown for "
+                                f"invoice {inv_no} from {vendor_name} ({vendor_id}) against {po_number}, "
+                                f"total {currency} {total_amount:,.2f}, disposition {recommendation}, "
+                                f"errors: {validation_result.get('errors', [])}."
+                            ),
+                        }
+                    ],
+                    temperature=0.0,
+                    aws_region_name=AWS_REGION,
+                )
+                synthesized = llm_res.choices[0].message.content.strip()
+                if synthesized:
+                    exec_summary = synthesized
+            except Exception:
+                pass
+
         md_content = f"""# Audit Report: Invoice {inv_no}
 
 ## Executive Summary
-Automated multi-agent compliance audit for invoice **{inv_no}** submitted by **{vendor_name}** (`{vendor_id}`) on **{inv_date}** referencing Purchase Order **{po_number}**. Final disposition: **{recommendation}** (Validation Status: `{status}`).
+{exec_summary}
 
 ## Invoice Details
 ### Header Summary
