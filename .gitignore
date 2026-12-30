@@ -19,8 +19,12 @@ __pycache__/
 dist/
 build/
 
-# Runtime logs & local scratch uploads
+# Runtime logs, generated session reports/vectors & local scratch uploads
 *.log
 ui/data/
+reports/*.md
+reports/*.json
+vectorstore/*.faiss
+vectorstore/*.pkl
 .DS_Store
 Thumbs.db

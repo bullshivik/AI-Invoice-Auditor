@@ -314,5 +314,20 @@ def test_pages_demo_bundle_export_and_sync():
     bundle = build_demo_bundle()
     assert len(bundle["invoices"]) == 8
     assert len(bundle["erp"]["purchase_orders"]) == 8
-    assert (ROOT / "docs" / "index.html").exists()
-    assert (ROOT / "docs" / "app.js").exists()
+    assert "architecture_matrix" not in bundle
+    html = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
+    assert 'data-tab="pipeline"' in html
+    assert 'data-tab="reports"' in html
+    assert 'data-tab="rag"' in html
+    assert 'data-tab="matrix"' not in html
+
+
+def test_zero_tesseract_dependency_and_bundled_samples():
+    reqs = (ROOT / "requirements.txt").read_text(encoding="utf-8").lower()
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8").lower()
+    assert "tesseract" not in reqs
+    assert "tesseract" not in dockerfile
+    incoming = {p.name for p in (ROOT / "data" / "incoming").iterdir() if p.is_file()}
+    docs_samples = {p.name for p in (ROOT / "docs" / "sample-invoices").iterdir() if p.is_file()}
+    assert len(incoming) == 8
+    assert incoming == docs_samples

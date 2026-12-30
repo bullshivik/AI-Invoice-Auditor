@@ -150,50 +150,6 @@ def build_demo_bundle() -> dict:
             "skus": skus,
         },
         "invoices": invoices_out,
-        "architecture_matrix": [
-            {
-                "node": "1. Invoice-Monitor Agent",
-                "framework": "LangGraph State Node",
-                "tool": "Invoice-Watcher & Duplicate Guard",
-                "purpose": "Detects incoming PDF/DOCX/TXT/Image payloads, prevents duplicate staging overwrites, and initializes thread-scoped state.",
-            },
-            {
-                "node": "2. Extractor Agent",
-                "framework": "LangGraph State Node",
-                "tool": "Data Harvester (pdfplumber / python-docx / Tesseract)",
-                "purpose": "Extracts native layout text and tabular line items from multi-format invoice documents.",
-            },
-            {
-                "node": "3. Translation & RAI Shield Agent",
-                "framework": "Google ADK Component",
-                "tool": "Lang-Bridge + ResponsibleAIGuardrails + LiteLLM",
-                "purpose": "Screens inputs for prompt-injection attacks, normalizes ES/DE/FR invoices into English, and verifies PO/VEND/SKU code preservation.",
-            },
-            {
-                "node": "4. Data Validation Agent",
-                "framework": "LangGraph State Node",
-                "tool": "YAML Policy & Arithmetic Engine",
-                "purpose": "Enforces mandatory header fields, accepted ISO currencies (USD/EUR/INR/GBP), subtotal sums, and ±2% tax tolerances.",
-            },
-            {
-                "node": "5. Business Validation Agent",
-                "framework": "LangGraph State Node",
-                "tool": "FastMCP Client -> Mock ERP FastAPI",
-                "purpose": "Reconciles invoices against ERP Purchase Orders & Vendor Master enforcing 0% quantity variance and ±5% unit-price tolerance.",
-            },
-            {
-                "node": "6. HITL Gate / A2A Reflection",
-                "framework": "LangGraph Interrupt + Google ADK A2A",
-                "tool": "MemorySaver Checkpointer + A2AMessage Envelope",
-                "purpose": "Pauses discrepant/quarantined runs at human_review for auditor override/rejection; routes clean runs through A2A groundedness check.",
-            },
-            {
-                "node": "7. Reporting & FAISS RAG Indexer",
-                "framework": "Google ADK + FAISS Vector Store",
-                "tool": "Insight Reporter + 384-d FAISS Index + RAG Triad Evaluator",
-                "purpose": "Exports Markdown & JSON audit trails and indexes verified context for source-grouped Q&A with Answer/Context/Groundedness scores.",
-            },
-        ],
     }
 
 
@@ -219,7 +175,20 @@ def main():
         return
 
     out_path.write_text(serialized, encoding="utf-8")
-    print(f"Exported {len(bundle['invoices'])} invoices and {len(bundle['erp']['purchase_orders'])} POs to {out_path}")
+    # Sync raw sample invoices into docs/sample-invoices/ so visitors can download & test upload
+    import shutil
+    sample_docs_dir = ROOT / "docs" / "sample-invoices"
+    sample_docs_dir.mkdir(parents=True, exist_ok=True)
+    for src_inv in INVOICE_DIR.iterdir():
+        if src_inv.is_file():
+            shutil.copy2(src_inv, sample_docs_dir / src_inv.name)
+    # Clean temporary reports/vectorstore files generated during bundle export so repo stays clean
+    from configs.settings import REPORTS_DIR, VECTORSTORE_DIR
+    for p in list(REPORTS_DIR.glob("*.md")) + list(REPORTS_DIR.glob("*.json")):
+        p.unlink(missing_ok=True)
+    for p in list(VECTORSTORE_DIR.glob("*.faiss")) + list(VECTORSTORE_DIR.glob("*.pkl")):
+        p.unlink(missing_ok=True)
+    print(f"Exported {len(bundle['invoices'])} sample payloads and {len(bundle['erp']['purchase_orders'])} ERP POs to {out_path}")
 
 
 if __name__ == "__main__":

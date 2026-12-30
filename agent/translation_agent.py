@@ -62,9 +62,10 @@ MULTILINGUAL_LEXICON = [
     # German -> English
     (r"\bRechnungsnummer\b|\bRechnung\s*Nr\.?\b", "Invoice No"),
     (r"\bRechnungsdatum\b|\bDatum\b", "Invoice Date"),
-    (r"\bLieferant(?:\s*-?\s*ID)?\b", "Vendor ID"),
+    (r"\bLieferant\s*-\s*ID\b", "Vendor ID"),
+    (r"\bLieferant\b", "Vendor Name"),
     (r"\bBestellnummer\b|\bBestellreferenz\b", "PO Reference"),
-    (r"\bW[aä]hrung\b", "Currency"),
+    (r"\bW[aä]hrung\b|\bWaehrung\b", "Currency"),
     (r"\bTransportkisten\b", "Transport Crates"),
     (r"\bSicherheitswesten\b", "Safety Vests"),
     (r"\bZwischensumme\b", "Subtotal"),
@@ -73,7 +74,7 @@ MULTILINGUAL_LEXICON = [
     # French -> English
     (r"\bFacture\s*N[oº°.]*\b", "Invoice No"),
     (r"\bDate\s+de\s+facture\b", "Invoice Date"),
-    (r"\bFournisseur\b", "Vendor ID"),
+    (r"\bFournisseur\b", "Vendor Name"),
     (r"\bBon\s+de\s+commande\b|\bCommande\b", "PO Reference"),
     (r"\bDevise\b", "Currency"),
     (r"\bFrais\s+de\s+courtage\s+en\s+douane\b", "Customs Brokerage Handling"),

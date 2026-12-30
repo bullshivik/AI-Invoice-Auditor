@@ -7,7 +7,7 @@
 > **Try the Live Interactive Studio instantly in your browser (zero install or API keys needed):**  
 > **https://bullshivik.github.io/AI-Invoice-Auditor/**
 
-**AI Invoice Auditor** is an end-to-end **Agentic AI multilingual financial auditing platform** built with **LangGraph**, **LangChain**, **Model Context Protocol (`FastMCP`)**, **FastAPI**, **FAISS**, **LiteLLM**, **Langfuse**, and **Streamlit**. It automates multi-format invoice ingestion (`PDF`, `DOCX`, `PNG/JPG`, `TXT`), Responsible AI prompt-injection defense, multilingual normalization (`EN`, `ES`, `DE`, `FR`, `INR`), YAML policy & arithmetic verification, live ERP Purchase Order reconciliation, stateful **Human-in-the-Loop (`HITL`)** review interrupts, and **Triad-evaluated Agentic RAG Q&A**.
+**AI Invoice Auditor** is an end-to-end **Agentic AI multilingual financial auditing platform** built with **LangGraph**, **LangChain**, **Model Context Protocol (`FastMCP`)**, **FastAPI**, **FAISS**, **LiteLLM**, **Langfuse**, and **Streamlit**. It automates multi-format invoice ingestion (`PDF`, `DOCX`, `TXT`), Responsible AI prompt-injection defense, multilingual normalization (`EN`, `ES`, `DE`, `FR`, `INR`), YAML policy & arithmetic verification, live ERP Purchase Order reconciliation, stateful **Human-in-the-Loop (`HITL`)** review interrupts, and **session-scoped Agentic RAG Q&A** — using pure-Python wheels with **zero external OS binaries required**.
 
 ---
 
@@ -30,13 +30,13 @@
 ## 🏗️ Architecture
 
 ```text
-Incoming Invoice (PDF / DOCX / Image / TXT)
+Incoming Invoice (PDF / DOCX / TXT)
         │
         ▼
 [1. Monitor Agent] ──► Duplicate guard & thread lock
         │
         ▼
-[2. Extractor Agent] ──► pdfplumber / python-docx / Tesseract OCR
+[2. Extractor Agent] ──► Native PDF / DOCX / Text parser (zero OS binaries)
         │
         ▼
 [3. Translation & RAI Shield] ──► Prompt-Injection Guardrail + ES/DE/FR -> EN + JSON Schema
@@ -86,7 +86,7 @@ cp .env.example .env
 # Terminal 1 — Start Mock ERP Server (http://127.0.0.1:8000)
 uvicorn mock_erp.app:app --host 127.0.0.1 --port 8000
 
-# Terminal 2 — Launch 4-Tab Streamlit Dashboard (http://127.0.0.1:8501)
+# Terminal 2 — Launch 3-Tab Streamlit Dashboard (http://127.0.0.1:8501)
 streamlit run ui/app.py
 ```
 
@@ -114,14 +114,15 @@ AI-Invoice-Auditor/
 ├── data/
 │   ├── ERP_mockdata/           # Synthetic PO Records (PO-1001..1008), Vendor Master & SKU Master
 │   └── incoming/               # 8 clean synthetic invoices (EN, ES, DE, FR, INR, Price/Qty variance, RAI test)
-├── docs/                       # Interactive 4-tab browser UI served via GitHub Pages
+├── docs/                       # Interactive 3-tab browser UI & downloadable sample invoices (GitHub Pages)
 ├── langgraph_workflows/        # Workflow topology specification
 ├── mock_erp/                   # FastAPI Mock ERP microservice (/health, /pos, /po/{id}, /vendor/{id}, /sku/{id})
-├── reports/                    # Generated Markdown (.md) and JSON (.json) compliance audit trails
+├── reports/                    # Runtime-generated Markdown (.md) & JSON (.json) compliance reports
 ├── scripts/                    # Synthetic PDF/DOCX generator & deterministic GitHub Pages bundle exporter
 ├── services/                   # FastMCP tool server wrapping Mock ERP lookups
 ├── tests/                      # Automated pytest unit & LangGraph HITL/RAG integration suite
-├── ui/                         # Streamlit 4-tab interactive auditor dashboard
+├── ui/                         # Streamlit 3-tab interactive auditor dashboard
+├── vectorstore/                # Runtime FAISS vector index populated during pipeline execution
 ├── Dockerfile                  # Containerized Mock ERP + Streamlit runtime
 ├── main.py                     # CLI entrypoint (pipeline | query | ui)
 └── orchestrator.py             # Core LangGraph StateGraph + MemorySaver HITL orchestrator

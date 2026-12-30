@@ -1,12 +1,11 @@
 import os
 import pdfplumber
-from PIL import Image
 from docx import Document
 from agent.telemetry import observe
 
 
 class ExtractorAgent:
-    """Extracts invoice text from PDF, DOCX, scanned image, and plain-text payloads."""
+    """Extracts invoice text natively from PDF, DOCX, JSON, and plain-text payloads (zero OS binary dependencies)."""
 
     @observe(name="Data Harvester Tool Execution")
     def data_harvester_tool(self, file_path: str) -> str:
@@ -20,9 +19,6 @@ class ExtractorAgent:
         if lower.endswith(".docx"):
             doc = Document(file_path)
             return "\n".join(para.text for para in doc.paragraphs).strip()
-        if lower.endswith((".png", ".jpg", ".jpeg")):
-            import pytesseract
-            return pytesseract.image_to_string(Image.open(file_path)).strip()
 
         with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
             return f.read().strip()

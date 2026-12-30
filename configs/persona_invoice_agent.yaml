@@ -15,15 +15,13 @@ agents:
   - agent_name: extractor_agent
     persona:
       role: "Document Parser"
-      description: "Extracts invoice text, tables, and structured fields across PDF, DOCX, image, and text formats."
+      description: "Extracts invoice text, tables, and structured fields across PDF, DOCX, JSON, and text formats."
     core_responsibilities:
       - "Extract native layout text from PDF and DOCX files"
-      - "Perform Tesseract OCR on scanned image invoices"
       - "Normalize line breaks and tabular line-item rows"
     tools:
       - "pdfplumber"
       - "python-docx"
-      - "Tesseract OCR"
 
   - agent_name: translation_agent
     persona:

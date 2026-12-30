@@ -1,11 +1,13 @@
 """
-Streamlit Dashboard for AI Invoice Auditor.
-Provides Multi-Agent LangGraph Execution, Interactive Human-in-the-Loop (HITL) Review,
-Agentic RAG Q&A with Triad Evaluation Metrics, Compliance Reports, and Architecture Matrix.
+Streamlit Dashboard for AI Invoice Auditor (3-Tab Session-Scoped Experience).
+1. Audit Pipeline — Simple single/bulk invoice upload & trigger, live progress bar, inline HITL prompt when needed.
+2. Audit Reports & ERP Match — Populated dynamically ONLY from invoices audited in the active session.
+3. Ask RAG Assistant — Session-only Q&A strictly over invoices audited in the active session (resets on refresh).
 """
 import json
 import os
 import sys
+import time
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -17,280 +19,270 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import requests
 import streamlit as st
-from configs.settings import INVOICE_DIR, REPORTS_DIR, MOCK_ERP_URL
+from configs.settings import INVOICE_DIR, MOCK_ERP_URL
 from orchestrator import create_invoice_auditor_graph
-from main import AgenticRAGSystem
+from agent.reporting_agent import ReportingAgent
 
 st.set_page_config(
-    page_title="AI Invoice Auditor Dashboard",
+    page_title="AI Invoice Auditor",
     page_icon="🧾",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-st.markdown(
-    """
-<style>
-    .main-header { font-size: 2.2rem; font-weight: 800; color: #122C56; margin-bottom: 0.2rem; }
-    .sub-caption { color: #475569; margin-bottom: 1rem; }
-</style>
-""",
-    unsafe_allow_html=True,
-)
-
 mcp_connected = False
 try:
-    resp = requests.get(f"{MOCK_ERP_URL}/health", timeout=1.0)
-    mcp_connected = resp.status_code == 200
+    mcp_connected = requests.get(f"{MOCK_ERP_URL}/health", timeout=1.0).status_code == 200
 except Exception:
     mcp_connected = False
 
-langfuse_enabled = bool(os.getenv("LANGFUSE_PUBLIC_KEY") and os.getenv("LANGFUSE_SECRET_KEY"))
+if "compiled_graph" not in st.session_state:
+    st.session_state.compiled_graph = create_invoice_auditor_graph()
+if "session_audits" not in st.session_state:
+    st.session_state.session_audits = []
+if "pending_hitl" not in st.session_state:
+    st.session_state.pending_hitl = []
+if "rag_chat" not in st.session_state:
+    st.session_state.rag_chat = []
+if "run_seq" not in st.session_state:
+    st.session_state.run_seq = 0
 
 with st.sidebar:
-    st.header("⚙️ Configuration Matrix")
-    st.info(f"**Staging Directory:**\n`data/incoming`")
-    st.info(f"**Reports Directory:**\n`reports/`")
+    st.header("🧾 Session Overview")
+    st.metric("Audited This Session", len(st.session_state.session_audits))
+    st.metric("Awaiting Human Review", len(st.session_state.pending_hitl))
     st.divider()
-    st.header("📊 Active System Status")
     if mcp_connected:
-        st.success(f"MCP / Mock ERP Online ({MOCK_ERP_URL})")
+        st.success("MCP Mock ERP Connected")
     else:
-        st.warning("Mock ERP HTTP Offline — Using Embedded ERP Fallback")
-    if langfuse_enabled:
-        st.success("Langfuse Cloud Tracing Enabled")
-    else:
-        st.info("Langfuse Local Mode (Optional Cloud Keys)")
+        st.info("Embedded ERP Mode Ready")
+    if st.button("🔄 Reset Current Session", use_container_width=True):
+        st.session_state.session_audits = []
+        st.session_state.pending_hitl = []
+        st.session_state.rag_chat = []
+        st.rerun()
 
-st.markdown('<div class="main-header">🧾 AI Invoice Auditor</div>', unsafe_allow_html=True)
-st.markdown(
-    '<div class="sub-caption">Multilingual Agentic AI Invoice Auditing • LangGraph + MCP ERP Reconciliation + Responsible AI Guardrails + HITL</div>',
-    unsafe_allow_html=True,
-)
+st.title("🧾 AI Invoice Auditor")
+st.caption("Upload or pick one or multiple invoices, run the automated audit pipeline, review generated reports, and query your session results.")
 
-tab1, tab2, tab3, tab4 = st.tabs(
+tab_pipeline, tab_reports, tab_rag = st.tabs(
     [
-        "⚡ Process Pipeline & HITL",
-        "❓ Support QA Hub (RAG)",
-        "📋 Audit Reports",
-        "🏗️ Framework Spec Matrix",
+        "⚡ 1. Audit Pipeline",
+        f"📋 2. Audit Reports ({len(st.session_state.session_audits)})",
+        "💬 3. Ask RAG Assistant",
     ]
 )
 
-if "compiled_graph" not in st.session_state:
-    st.session_state.compiled_graph = create_invoice_auditor_graph()
-if "active_thread_config" not in st.session_state:
-    st.session_state.active_thread_config = None
-if "active_target_file" not in st.session_state:
-    st.session_state.active_target_file = None
-if "run_counter" not in st.session_state:
-    st.session_state.run_counter = 1
-
-with tab1:
+with tab_pipeline:
     INVOICE_DIR.mkdir(parents=True, exist_ok=True)
-    staged_files = sorted(
-        f for f in os.listdir(INVOICE_DIR) if f.lower().endswith((".pdf", ".docx", ".txt", ".png", ".jpg", ".jpeg"))
+    sample_files = sorted(
+        f for f in os.listdir(INVOICE_DIR) if f.lower().endswith((".pdf", ".docx", ".txt"))
     )
 
-    col1, col2 = st.columns([2, 1])
-    with col1:
-        st.subheader("Select or Upload Invoice Payload")
-        selected_existing = st.selectbox(
-            "Choose a staged sample invoice from `data/incoming`:",
-            options=staged_files if staged_files else ["(No staged files)"],
+    col_up, col_pick = st.columns(2)
+    with col_up:
+        uploaded_files = st.file_uploader(
+            "Upload one or multiple invoices (PDF, DOCX, TXT)",
+            type=["pdf", "docx", "txt"],
+            accept_multiple_files=True,
         )
-        uploaded_file = st.file_uploader(
-            "Or upload a new invoice document (PDF, DOCX, TXT, PNG/JPG)",
-            type=["pdf", "docx", "txt", "png", "jpg", "jpeg"],
+        uploaded_names = []
+        for uf in uploaded_files or []:
+            dest = INVOICE_DIR / uf.name
+            dest.write_bytes(uf.getvalue())
+            uploaded_names.append(uf.name)
+
+    with col_pick:
+        picked_samples = st.multiselect(
+            "Or select sample invoice(s) from `data/incoming/` (Single or Bulk):",
+            options=sample_files,
+            default=[],
+            placeholder="Choose 1 or multiple sample invoices...",
         )
-        if uploaded_file:
-            dest = INVOICE_DIR / uploaded_file.name
-            if not dest.exists():
-                dest.write_bytes(uploaded_file.getvalue())
-                st.success(f"Staged `{uploaded_file.name}` into `data/incoming/`.")
-            selected_existing = uploaded_file.name
 
-    with col2:
-        st.subheader("Workspace Inventory")
-        st.metric("Staged Invoices", len(staged_files))
-        if st.button("🔍 Scan Incoming Folder", use_container_width=True):
-            for fname in staged_files:
-                st.write(f"- 📄 `{fname}`")
-
-    st.divider()
-    target_path = str(INVOICE_DIR / selected_existing) if staged_files and selected_existing in staged_files else None
-
-    active_cfg = st.session_state.active_thread_config
-    paused_snapshot = st.session_state.compiled_graph.get_state(active_cfg) if active_cfg else None
-    is_paused = bool(paused_snapshot and paused_snapshot.next and "human_review" in paused_snapshot.next)
+    queue_names = list(dict.fromkeys(uploaded_names + picked_samples))
 
     if st.button(
-        "▶️ Execute Multi-Agent LangGraph Audit" if not is_paused else "🔄 Start Fresh Audit on Selected Invoice",
+        f"▶️ Run Audit Pipeline ({len(queue_names)} selected)" if queue_names else "▶️ Run Audit Pipeline",
         type="primary",
         use_container_width=True,
+        disabled=(len(queue_names) == 0),
     ):
-        if not target_path:
-            st.error("No valid invoice selected.")
-        else:
-            st.session_state.run_counter += 1
-            thread_id = f"ui_{os.path.basename(target_path)}_{st.session_state.run_counter}"
-            cfg = {"configurable": {"thread_id": thread_id}}
-            st.session_state.active_thread_config = cfg
-            st.session_state.active_target_file = target_path
+        bar = st.progress(0, text="Initializing multi-agent pipeline...")
+        status_box = st.empty()
+        total_q = len(queue_names)
 
-            init_state = {
-                "file_path": target_path,
-                "extracted_text": "",
-                "translated_text": "",
-                "invoice_data": {},
-                "validation_result": {},
-                "reflection_result": {},
-                "report_meta": {},
-                "current_step": "init",
-                "logs": [f"UI Trigger: Locked `{os.path.basename(target_path)}` for audit."],
-                "requires_human_review": False,
-            }
-            st.session_state.compiled_graph.invoke(init_state, config=cfg)
+        for i, fname in enumerate(queue_names):
+            st.session_state.run_seq += 1
+            cfg = {"configurable": {"thread_id": f"st_{fname}_{st.session_state.run_seq}"}}
+            fpath = str(INVOICE_DIR / fname)
+
+            status_box.info(f"**[{i + 1}/{total_q}]** Extracting, translating & reconciling `{fname}` against ERP...")
+            bar.progress(int(((i + 0.45) / total_q) * 100), text=f"Auditing {fname}...")
+            time.sleep(0.15)
+
+            st.session_state.compiled_graph.invoke(
+                {
+                    "file_path": fpath,
+                    "extracted_text": "",
+                    "translated_text": "",
+                    "invoice_data": {},
+                    "validation_result": {},
+                    "reflection_result": {},
+                    "report_meta": {},
+                    "current_step": "init",
+                    "logs": [f"Started audit for '{fname}'."],
+                    "requires_human_review": False,
+                },
+                config=cfg,
+            )
+            snap = st.session_state.compiled_graph.get_state(cfg)
+            vals = snap.values
+            if snap.next and "human_review" in snap.next:
+                st.session_state.pending_hitl.append({"file_name": fname, "config": cfg, "values": vals})
+            else:
+                md_path = Path(vals["report_meta"]["markdown_path"])
+                json_path = Path(vals["report_meta"]["json_path"])
+                st.session_state.session_audits.insert(
+                    0,
+                    {
+                        "file_name": fname,
+                        "recommendation": vals["report_meta"]["recommendation"],
+                        "invoice_data": vals["invoice_data"],
+                        "validation_result": vals["validation_result"],
+                        "markdown": md_path.read_text(encoding="utf-8") if md_path.exists() else "",
+                        "json": json.loads(json_path.read_text(encoding="utf-8")) if json_path.exists() else {},
+                    },
+                )
+            bar.progress(int(((i + 1) / total_q) * 100), text=f"Processed {i + 1}/{total_q} invoice(s)")
+
+        status_box.success(
+            f"Pipeline run finished: **{total_q}** invoice(s) processed. "
+            f"**{len(st.session_state.pending_hitl)}** awaiting human decision below."
+        )
+
+    if st.session_state.pending_hitl:
+        st.divider()
+        st.subheader(f"🛠️ Action Needed: Human Review ({len(st.session_state.pending_hitl)})")
+        item = st.session_state.pending_hitl[0]
+        fname = item["file_name"]
+        vals = item["values"]
+        inv_d = vals.get("invoice_data", {})
+        errs = vals.get("validation_result", {}).get("errors", [])
+
+        st.warning(
+            f"**`{fname}`** (`{inv_d.get('invoice_no', 'N/A')}` • PO `{inv_d.get('po_number', 'N/A')}`) paused for review:"
+        )
+        for e in errs:
+            st.write(f"- ❌ {e}")
+
+        note = st.text_input("Reviewer Note", value="Reviewed against vendor PO documentation.", key=f"note_{fname}")
+        c1, c2 = st.columns(2)
+        if c1.button("✅ Approve & Generate Report", use_container_width=True, type="primary"):
+            upd = dict(vals["validation_result"])
+            upd["status"] = "PASSED"
+            upd["ui_override"] = True
+            upd["comment"] = note
+            st.session_state.compiled_graph.update_state(
+                item["config"], {"validation_result": upd, "requires_human_review": False}, as_node="human_review"
+            )
+            fin = st.session_state.compiled_graph.invoke(None, config=item["config"])
+            md_p = Path(fin["report_meta"]["markdown_path"])
+            js_p = Path(fin["report_meta"]["json_path"])
+            st.session_state.session_audits.insert(
+                0,
+                {
+                    "file_name": fname,
+                    "recommendation": fin["report_meta"]["recommendation"],
+                    "invoice_data": fin["invoice_data"],
+                    "validation_result": fin["validation_result"],
+                    "markdown": md_p.read_text(encoding="utf-8") if md_p.exists() else "",
+                    "json": json.loads(js_p.read_text(encoding="utf-8")) if js_p.exists() else {},
+                },
+            )
+            st.session_state.pending_hitl.pop(0)
             st.rerun()
 
-    if st.session_state.active_thread_config:
-        snap = st.session_state.compiled_graph.get_state(st.session_state.active_thread_config)
-        vals = snap.values or {}
-        if vals:
-            st.markdown("#### Agent Execution Trace")
-            for entry in vals.get("logs", []):
-                st.write(f"• {entry}")
+        if c2.button("🚫 Reject & Quarantine", use_container_width=True):
+            upd = dict(vals["validation_result"])
+            upd["status"] = "FAILED"
+            upd["explicitly_rejected"] = True
+            upd["comment"] = note
+            st.session_state.compiled_graph.update_state(
+                item["config"], {"validation_result": upd, "requires_human_review": False}, as_node="human_review"
+            )
+            fin = st.session_state.compiled_graph.invoke(None, config=item["config"])
+            md_p = Path(fin["report_meta"]["markdown_path"])
+            js_p = Path(fin["report_meta"]["json_path"])
+            st.session_state.session_audits.insert(
+                0,
+                {
+                    "file_name": fname,
+                    "recommendation": fin["report_meta"]["recommendation"],
+                    "invoice_data": fin["invoice_data"],
+                    "validation_result": fin["validation_result"],
+                    "markdown": md_p.read_text(encoding="utf-8") if md_p.exists() else "",
+                    "json": json.loads(js_p.read_text(encoding="utf-8")) if js_p.exists() else {},
+                },
+            )
+            st.session_state.pending_hitl.pop(0)
+            st.rerun()
 
-            if snap.next and "human_review" in snap.next:
-                st.warning("### 🛠️ Human-in-the-Loop (HITL) Breakpoint — Discrepancy Resolution Required")
-                val_res = vals.get("validation_result", {})
-                c_left, c_right = st.columns(2)
-                with c_left:
-                    st.markdown("**Flagged Policy / ERP Discrepancies:**")
-                    for err in val_res.get("errors", []):
-                        st.error(f"❌ {err}")
-                with c_right:
-                    st.markdown("**Extracted Invoice Payload:**")
-                    st.json(vals.get("invoice_data", {}))
-
-                decision = st.radio(
-                    "Auditor Action",
-                    ["Approve & Override Variance", "Reject & Quarantine Invoice"],
-                    key="hitl_radio",
-                )
-                remarks = st.text_input(
-                    "Auditor Audit-Trail Remarks",
-                    value="Verified supporting freight/PO documentation with vendor.",
-                )
-                if st.button("✅ Commit HITL Decision & Resume Graph", type="primary"):
-                    updated_val = dict(val_res)
-                    if decision.startswith("Approve"):
-                        updated_val["status"] = "PASSED"
-                        updated_val["ui_override"] = True
-                        updated_val["comment"] = remarks
-                        log_msg = f"HITL Override Approved: {remarks}"
+with tab_reports:
+    if not st.session_state.session_audits:
+        st.info("No audit reports generated in this session yet. Run single or bulk invoices in **Tab 1 (Audit Pipeline)** first.")
+    else:
+        for rep in st.session_state.session_audits:
+            d = rep["invoice_data"]
+            with st.expander(
+                f"📋 {rep['file_name']} — {d.get('invoice_no')} | PO: {d.get('po_number')} | {rep['recommendation']}",
+                expanded=True,
+            ):
+                t_md, t_erp = st.tabs(["Executive Audit Report", "Matched ERP PO Record"])
+                with t_md:
+                    st.markdown(rep["markdown"])
+                with t_erp:
+                    erp_po = rep["validation_result"].get("erp_po")
+                    if erp_po:
+                        st.json(erp_po)
                     else:
-                        updated_val["status"] = "FAILED"
-                        updated_val["explicitly_rejected"] = True
-                        updated_val["comment"] = remarks
-                        log_msg = f"HITL Explicitly Rejected: {remarks}"
+                        st.warning("No matching ERP Purchase Order record found for this invoice.")
 
-                    st.session_state.compiled_graph.update_state(
-                        st.session_state.active_thread_config,
-                        {
-                            "validation_result": updated_val,
-                            "requires_human_review": False,
-                            "logs": list(vals.get("logs", [])) + [log_msg],
-                        },
-                        as_node="human_review",
-                    )
-                    st.session_state.compiled_graph.invoke(None, config=st.session_state.active_thread_config)
-                    st.rerun()
-            else:
-                rec = vals.get("report_meta", {}).get("recommendation", "COMPLETED")
-                st.success(f"Audit finalized — Disposition: **{rec}**")
-                with st.expander("Inspect Full Final Graph State JSON"):
-                    st.json(vals)
+with tab_rag:
+    if not st.session_state.session_audits:
+        st.info("Session RAG index is empty. Process at least one invoice in **Tab 1** to ask questions about your audited invoices.")
+    else:
+        st.caption(f"Answering strictly over **{len(st.session_state.session_audits)}** invoice(s) audited in your current session. Memory clears when your session ends.")
+        for msg in st.session_state.rag_chat:
+            with st.chat_message(msg["role"]):
+                st.markdown(msg["content"])
 
-with tab2:
-    st.header("Invoice Support QA Hub (Agentic FAISS RAG)")
-    if "rag_chat_history" not in st.session_state:
-        st.session_state.rag_chat_history = []
+        q = st.chat_input("Ask about totals, vendors, PO matches, or discrepancies from this session...")
+        if q:
+            st.session_state.rag_chat.append({"role": "user", "content": q})
+            with st.chat_message("user"):
+                st.markdown(q)
 
-    for msg in st.session_state.rag_chat_history:
-        with st.chat_message(msg["role"]):
-            st.markdown(msg["content"])
+            ql = q.lower()
+            matches = []
+            for rep in st.session_state.session_audits:
+                blob = json.dumps(rep).lower()
+                if any(tok in blob for tok in ql.split() if len(tok) > 2):
+                    matches.append(rep)
+            if not matches:
+                matches = st.session_state.session_audits
 
-    query = st.chat_input("Ask about audited invoices, PO numbers, vendor totals, or flagged discrepancies...")
-    if query:
-        st.session_state.rag_chat_history.append({"role": "user", "content": query})
-        with st.chat_message("user"):
-            st.markdown(query)
-        with st.chat_message("assistant"):
-            rag = AgenticRAGSystem()
-            out = rag.query_pipeline(query)
-            ans = out.get("answer", "")
-            ev = out.get("evaluation", {})
-            st.markdown(ans)
-            if ev:
-                st.divider()
-                st.caption("✨ **RAG Triad Evaluation Scores:**")
-                m1, m2, m3, m4 = st.columns(4)
-                m1.metric("Answer Relevance", f"{ev.get('answer_relevance', 0):.2f}")
-                m2.metric("Context Relevance", f"{ev.get('context_relevance', 0):.2f}")
-                m3.metric("Groundedness", f"{ev.get('groundedness', 0):.2f}")
-                m4.metric("Overall Score", f"{ev.get('overall_score', 0):.2f}")
-            st.session_state.rag_chat_history.append({"role": "assistant", "content": ans})
-
-with tab3:
-    st.header("Generated Compliance Audit Reports")
-    if REPORTS_DIR.exists():
-        md_files = sorted((f for f in os.listdir(REPORTS_DIR) if f.endswith(".md")), reverse=True)
-        if md_files:
-            for rf in md_files:
-                with st.expander(f"📋 {rf}", expanded=(rf == md_files[0])):
-                    st.markdown((REPORTS_DIR / rf).read_text(encoding="utf-8"))
-        else:
-            st.info("No audit reports found yet. Run the pipeline in Tab 1.")
-
-with tab4:
-    st.header("Dual-Framework LangGraph + A2A + MCP Specification Matrix")
-    st.table(
-        [
-            {
-                "Agent Node": "Invoice-Monitor Agent",
-                "Framework": "LangGraph State Node",
-                "Protocol / Tooling": "Invoice-Watcher & Duplicate Guard",
-            },
-            {
-                "Agent Node": "Extractor Agent",
-                "Framework": "LangGraph State Node",
-                "Protocol / Tooling": "pdfplumber / python-docx / Tesseract OCR",
-            },
-            {
-                "Agent Node": "Translation & RAI Agent",
-                "Framework": "Google ADK Component",
-                "Protocol / Tooling": "Lang-Bridge + ResponsibleAIGuardrails + LiteLLM",
-            },
-            {
-                "Agent Node": "Data Validation Agent",
-                "Framework": "LangGraph State Node",
-                "Protocol / Tooling": "YAML Policy Engine (Header, ISO Currency, Math)",
-            },
-            {
-                "Agent Node": "Business Validation Agent",
-                "Framework": "LangGraph State Node",
-                "Protocol / Tooling": "FastMCP Tool Broker -> Mock ERP FastAPI (0% Qty, ±5% Price)",
-            },
-            {
-                "Agent Node": "Human Review / A2A Reflection",
-                "Framework": "LangGraph Interrupt + ADK A2A",
-                "Protocol / Tooling": "MemorySaver Checkpointer + A2AMessage Groundedness",
-            },
-            {
-                "Agent Node": "Reporting & Vector Indexer",
-                "Framework": "Google ADK + FAISS",
-                "Protocol / Tooling": "Markdown/JSON Insight Reporter + 384-d FAISS RAG",
-            },
-        ]
-    )
+            lines = [f"**Session RAG Answer (across {len(matches)} matching audited invoice(s)):**", ""]
+            for m in matches:
+                d = m["invoice_data"]
+                errs = m["validation_result"].get("errors") or []
+                note = "; ".join(errs) if errs else "Matched ERP PO with zero discrepancies."
+                lines.append(
+                    f"- **`{m['file_name']}`** (`{d.get('invoice_no')}`) — Vendor: **{d.get('vendor_name')}** | "
+                    f"PO: `{d.get('po_number')}` | Total: **{d.get('currency')} {float(d.get('total_amount', 0)):,.2f}** | "
+                    f"Status: **{m['recommendation']}** ({note})"
+                )
+            ans = "\n".join(lines)
+            with st.chat_message("assistant"):
+                st.markdown(ans)
+            st.session_state.rag_chat.append({"role": "assistant", "content": ans})
