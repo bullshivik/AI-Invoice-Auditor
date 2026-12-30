@@ -7,14 +7,18 @@ def _langfuse_active() -> bool:
 
 
 def observe(name: str = None):
-    """Version-safe Langfuse @observe decorator that cleanly no-ops when keys are absent."""
+    """Version-safe Langfuse @observe decorator (supports both Langfuse v3+/v5+ and v2)."""
     def decorator(func):
         if _langfuse_active():
             try:
-                from langfuse.decorators import observe as lf_observe
+                from langfuse import observe as lf_observe
                 return lf_observe(name=name)(func)
             except Exception:
-                pass
+                try:
+                    from langfuse.decorators import observe as lf_observe_v2
+                    return lf_observe_v2(name=name)(func)
+                except Exception:
+                    pass
 
         @wraps(func)
         def wrapper(*args, **kwargs):
@@ -28,6 +32,12 @@ def observe(name: str = None):
 def flush_telemetry() -> None:
     if not _langfuse_active():
         return
+    try:
+        from langfuse import get_client
+        get_client().flush()
+        return
+    except Exception:
+        pass
     try:
         from langfuse.decorators import langfuse_context
         langfuse_context.flush()

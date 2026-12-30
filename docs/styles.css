@@ -502,6 +502,137 @@ body {
 }
 .stage-step.warn .s-dot { background: var(--amber); color: #fff; }
 
+.role-tag {
+  font-style: normal;
+  font-size: 0.63rem;
+  font-weight: 800;
+  padding: 0.1rem 0.42rem;
+  border-radius: 999px;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.role-tag.llm {
+  background: linear-gradient(135deg, #ede9fe, #fae8ff);
+  color: #6d28d9;
+  border: 1px solid #d8b4fe;
+}
+.role-tag.mcp {
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #bae6fd;
+}
+.role-tag.rule {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+.stage-step.llm-stage.active {
+  border-color: #8b5cf6;
+  background: #f5f3ff;
+  color: #6d28d9;
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.16);
+}
+.stage-step.llm-stage.active .s-dot { background: #7c3aed; }
+
+.llm-pill-inline {
+  display: inline-block;
+  vertical-align: middle;
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: linear-gradient(135deg, #ede9fe, #fae8ff);
+  color: #6d28d9;
+  border: 1px solid #d8b4fe;
+  padding: 0.16rem 0.55rem;
+  border-radius: 999px;
+  margin-left: 0.35rem;
+}
+
+.llm-telemetry-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  background: linear-gradient(90deg, #f5f3ff 0%, #ecfeff 100%);
+  border: 1px solid #ddd6fe;
+  border-radius: 10px;
+  padding: 0.55rem 0.8rem;
+  margin-bottom: 0.9rem;
+  font-size: 0.78rem;
+  color: #3b0764;
+}
+.llm-telemetry-strip code {
+  background: rgba(255, 255, 255, 0.8);
+  padding: 0.1rem 0.38rem;
+  border-radius: 5px;
+  font-weight: 700;
+  color: #5b21b6;
+}
+
+.rag-head-actions { display: flex; gap: 0.45rem; align-items: center; flex-wrap: wrap; }
+.trace-toggle-btn {
+  background: linear-gradient(135deg, #5b21b6, #4f46e5);
+  color: #fff;
+  border: none;
+  padding: 0.4rem 0.82rem;
+  border-radius: 8px;
+  font-size: 0.79rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.trace-toggle-btn:hover { opacity: 0.93; }
+
+.trace-drawer {
+  background: #0f172a;
+  color: #e2e8f0;
+  border-radius: 11px;
+  padding: 0.85rem 1rem;
+  margin-bottom: 0.85rem;
+  border: 1px solid #334155;
+}
+.trace-drawer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.8rem;
+  padding-bottom: 0.55rem;
+  margin-bottom: 0.6rem;
+  border-bottom: 1px solid #1e293b;
+}
+.trace-list-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.trace-card {
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 0.55rem 0.75rem;
+  font-size: 0.76rem;
+}
+.trace-card-top {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 700;
+  color: #f8fafc;
+  margin-bottom: 0.35rem;
+}
+.span-row {
+  display: grid;
+  grid-template-columns: 170px 1fr auto;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.16rem 0;
+  color: #cbd5e1;
+}
+.span-bar-bg { background: #0f172a; height: 7px; border-radius: 999px; overflow: hidden; }
+.span-bar { height: 100%; border-radius: 999px; }
+.span-bar.llm { background: linear-gradient(90deg, #a855f7, #ec4899); }
+.span-bar.mcp { background: #38bdf8; }
+.span-bar.rule { background: #64748b; }
+
 /* Inline HITL Box */
 .hitl-inline {
   border: 2px solid #fbbf24;

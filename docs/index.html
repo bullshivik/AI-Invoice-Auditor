@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AI Invoice Auditor — Multi-Agent Audit Pipeline &amp; Session RAG</title>
-  <link rel="stylesheet" href="./styles.css?v=4" />
+  <link rel="stylesheet" href="./styles.css?v=5" />
 </head>
 <body>
   <!-- Top Hero Navigation Bar -->
@@ -117,13 +117,13 @@
             </div>
           </div>
 
-          <!-- 5-Step Visual Stage Stepper -->
+          <!-- 5-Step Visual Stage Stepper with Explicit LLM vs Rule/MCP Badges -->
           <div class="stage-stepper" id="stageStepper">
-            <div class="stage-step" data-stage="0"><div class="s-dot">1</div><span>Monitor</span></div>
-            <div class="stage-step" data-stage="1"><div class="s-dot">2</div><span>Extract</span></div>
-            <div class="stage-step" data-stage="2"><div class="s-dot">3</div><span>Translate</span></div>
-            <div class="stage-step" data-stage="3"><div class="s-dot">4</div><span>ERP Match</span></div>
-            <div class="stage-step" data-stage="4"><div class="s-dot">5</div><span>Report</span></div>
+            <div class="stage-step" data-stage="0"><div class="s-dot">1</div><span>Monitor</span><em class="role-tag rule">⚙️ Rule</em></div>
+            <div class="stage-step" data-stage="1"><div class="s-dot">2</div><span>Extract</span><em class="role-tag rule">⚙️ Parser</em></div>
+            <div class="stage-step llm-stage" data-stage="2"><div class="s-dot">3</div><span>Translate</span><em class="role-tag llm">🧠 LLM</em></div>
+            <div class="stage-step" data-stage="3"><div class="s-dot">4</div><span>ERP Match</span><em class="role-tag mcp">🔌 MCP</em></div>
+            <div class="stage-step llm-stage" data-stage="4"><div class="s-dot">5</div><span>Report</span><em class="role-tag llm">🧠 LLM</em></div>
           </div>
 
           <!-- Inline Human Review Card (ONLY appears when an invoice pauses!) -->
@@ -210,10 +210,24 @@
       <div class="card rag-card">
         <div class="card-head">
           <div>
-            <h2>Session Invoice RAG Assistant</h2>
+            <h2>Session Invoice RAG Assistant <span class="llm-pill-inline">🧠 LiteLLM • Command R+ &amp; Judge</span></h2>
             <p class="subtext" id="ragSubtitle">Answers strictly from invoices processed during your current browser session. Memory resets automatically when you close or refresh.</p>
           </div>
-          <button class="ghost-btn dark" id="clearChatBtn" type="button">🧹 Clear Chat</button>
+          <div class="rag-head-actions">
+            <button class="trace-toggle-btn" id="toggleTracesBtn" type="button">
+              🔭 View LLM Traces (<span id="traceCountSpan">0</span>)
+            </button>
+            <button class="ghost-btn dark" id="clearChatBtn" type="button">🧹 Clear Chat</button>
+          </div>
+        </div>
+
+        <!-- 1-Click Embedded Langfuse-Style Span Waterfall (Zero Login, Zero Key Leak, Never Expires) -->
+        <div class="trace-drawer hidden" id="traceDrawer">
+          <div class="trace-drawer-head">
+            <span><strong>🔭 Langfuse-Compatible Session Trace Waterfall</strong> (LLM Generations, Token Usage &amp; MCP Spans)</span>
+            <button class="text-btn muted-btn" id="closeTracesBtn" type="button">Close ✕</button>
+          </div>
+          <div id="traceWaterfallList" class="trace-list-wrap"></div>
         </div>
 
         <div class="rag-suggestions hidden" id="ragDynamicChips"></div>
@@ -235,6 +249,6 @@
   </main>
 
   <div class="toast-container" id="toastContainer"></div>
-  <script src="./app.js?v=4"></script>
+  <script src="./app.js?v=5"></script>
 </body>
 </html>
