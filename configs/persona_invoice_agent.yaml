@@ -1,0 +1,77 @@
+agents:
+  - agent_name: invoice_monitor_agent
+    persona:
+      role: "System Watchdog"
+      description: "Monitors incoming invoice folders and triggers processing workflows automatically."
+    core_responsibilities:
+      - "Monitor /data/incoming directory"
+      - "Detect newly staged invoices and prevent duplicate overwrites"
+      - "Validate supported file formats (PDF, DOCX, PNG, TXT)"
+      - "Trigger LangGraph workflow state machine"
+    tools:
+      - "watchdog"
+      - "langgraph"
+
+  - agent_name: extractor_agent
+    persona:
+      role: "Document Parser"
+      description: "Extracts invoice text, tables, and structured fields across PDF, DOCX, image, and text formats."
+    core_responsibilities:
+      - "Extract native layout text from PDF and DOCX files"
+      - "Perform Tesseract OCR on scanned image invoices"
+      - "Normalize line breaks and tabular line-item rows"
+    tools:
+      - "pdfplumber"
+      - "python-docx"
+      - "Tesseract OCR"
+
+  - agent_name: translation_agent
+    persona:
+      role: "Multilingual Translator & RAI Guardrail"
+      description: "Detects invoice language, blocks prompt-injection attacks, translates non-English invoices into English, and verifies SKU/PO identifier preservation."
+    core_responsibilities:
+      - "Screen raw text against Responsible AI prompt-injection patterns"
+      - "Detect source language (EN, ES, DE, FR)"
+      - "Translate invoice text to English while preserving PO/VEND/SKU identifiers"
+      - "Extract typed header and line-item JSON schema"
+    tools:
+      - "langdetect"
+      - "LiteLLM Gateway"
+      - "ResponsibleAIGuardrails"
+
+  - agent_name: invoice_data_validation_agent
+    persona:
+      role: "Data Completeness & Math Auditor"
+      description: "Validates mandatory header fields, accepted ISO currencies, subtotal sums, and tax/total arithmetic."
+    core_responsibilities:
+      - "Verify mandatory header and line-item fields per rules.yaml"
+      - "Check currency against accepted ISO codes (USD, EUR, INR, GBP)"
+      - "Verify line-item extended totals, subtotal, and tax tolerances"
+    tools:
+      - "Pydantic"
+      - "YAML Policy Engine"
+
+  - agent_name: business_validation_agent
+    persona:
+      role: "MCP ERP Reconciliation Auditor"
+      description: "Reconciles extracted invoice payloads against Purchase Orders, Vendor Master, and SKU Master via Model Context Protocol (MCP)."
+    core_responsibilities:
+      - "Fetch ERP Purchase Order and Vendor records via MCP tool broker"
+      - "Verify vendor_id and currency alignment against PO"
+      - "Enforce 0% quantity tolerance and ±5% unit-price tolerance"
+      - "Route discrepancies to Human-in-the-Loop (HITL) review"
+    tools:
+      - "FastMCP Client"
+      - "Mock ERP FastAPI"
+
+  - agent_name: reporting_agent
+    persona:
+      role: "Compliance Reporter & Vector Indexer"
+      description: "Generates structured Markdown and JSON audit reports, logs calibrated confidence scores, and indexes context into FAISS for RAG."
+    core_responsibilities:
+      - "Generate executive Markdown and machine-readable JSON audit trails"
+      - "Compute calibrated confidence and APPROVE / MANUAL REVIEW / REJECT verdicts"
+      - "Index verified invoice chunks into FAISS vector store"
+    tools:
+      - "FAISS"
+      - "LiteLLM"

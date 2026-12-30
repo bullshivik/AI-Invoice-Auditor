@@ -1,0 +1,8 @@
+workflow:
+  - monitor_agent
+  - extractor_agent
+  - translation_agent
+  - data_validation_agent
+  - business_validation_agent
+  - human_review_or_adk_reflection
+  - reporting_and_rag_indexing_agent

@@ -1,0 +1,26 @@
+# Virtual environments (NEVER commit)
+.venv/
+venv/
+env/
+
+# Secrets & environment variables
+.env
+.env.*
+!.env.example
+
+# Python caches & build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+
+# Runtime logs & local scratch uploads
+*.log
+ui/data/
+.DS_Store
+Thumbs.db

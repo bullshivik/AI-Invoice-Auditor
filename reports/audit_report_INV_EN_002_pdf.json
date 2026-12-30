@@ -1,0 +1,94 @@
+{
+  "generated_at": "2026-12-30T14:17:50.378211+00:00",
+  "source_file": "INV_EN_002.pdf",
+  "invoice_no": "INV-2026-1002",
+  "recommendation": "APPROVE",
+  "validation_status": "PASSED",
+  "translation_confidence": 0.94,
+  "invoice_data": {
+    "invoice_no": "INV-2026-1002",
+    "invoice_date": "2026-04-02",
+    "vendor_id": "VEND-002",
+    "vendor_name": "BlueOcean Transport Co.",
+    "po_number": "PO-1002",
+    "currency": "USD",
+    "subtotal": 250.0,
+    "tax_amount": 25.0,
+    "total_amount": 275.0,
+    "source_language": "en",
+    "translated_text": "Vendor Name: BlueOcean Transport Co. | Vendor ID: VEND-002\n45 Seaport Avenue, New York, USA\nInvoice No: INV-2026-1002\nInvoice Date: 2026-04-02\nPO Reference: PO-1002\nCurrency: USD\n------------------------------------------------------------\nSKU-101 | Container Seals | 200 | $1.25 | $250.00\n------------------------------------------------------------\nSubtotal: $250.00\nTax (10%): $25.00\nTotal Amount: $275.00",
+    "line_items": [
+      {
+        "item_code": "SKU-101",
+        "description": "Container Seals",
+        "qty": 200,
+        "unit_price": 1.25,
+        "total": 250.0
+      }
+    ]
+  },
+  "validation_result": {
+    "status": "PASSED",
+    "errors": [],
+    "missing_fields": [],
+    "rule_checks": [
+      {
+        "rule_id": "HEADER_COMPLETENESS",
+        "status": "PASS",
+        "message": "All mandatory header fields present."
+      },
+      {
+        "rule_id": "ACCEPTED_CURRENCY",
+        "status": "PASS",
+        "message": "Currency USD is policy-approved."
+      },
+      {
+        "rule_id": "LINE_ITEMS_PRESENT",
+        "status": "PASS",
+        "message": "1 line item(s) parsed."
+      },
+      {
+        "rule_id": "SUBTOTAL_CALCULATION",
+        "status": "PASS",
+        "message": "Subtotal verified at 250.00."
+      },
+      {
+        "rule_id": "TOTAL_ARITHMETIC",
+        "status": "PASS",
+        "message": "Grand total verified at 275.00."
+      },
+      {
+        "rule_id": "ERP_PO_LOOKUP",
+        "status": "PASS",
+        "message": "Matched ERP PO-1002 (embedded_erp_fallback)."
+      },
+      {
+        "rule_id": "ERP_VENDOR_MATCH",
+        "status": "PASS",
+        "message": "Vendor VEND-002 verified against PO."
+      },
+      {
+        "rule_id": "ERP_LINE_TOLERANCE",
+        "status": "PASS",
+        "message": "All SKUs within 0% qty and \u00b15% price tolerances."
+      }
+    ],
+    "discrepancies": [],
+    "erp_po": {
+      "po_number": "PO-1002",
+      "vendor_id": "VEND-002",
+      "currency": "USD",
+      "status": "OPEN",
+      "line_items": [
+        {
+          "item_code": "SKU-101",
+          "description": "Container Seals",
+          "qty": 200,
+          "unit_price": 1.25,
+          "currency": "USD"
+        }
+      ],
+      "_transport": "embedded_erp_fallback"
+    }
+  }
+}

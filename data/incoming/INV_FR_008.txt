@@ -1,0 +1,11 @@
+Fournisseur: Fret Maritime Lyon SARL | Vendor ID: VEND-008
+24 Quai Rambaud, Lyon, France
+Facture No: FAC-FR-2026-008
+Date de facture: 2026-04-28
+Bon de commande: PO-1008
+Devise: EUR
+SKU-701 | Frais de courtage en douane | 2 | 275.00 | 550.00
+SKU-702 | Scelles de quai RFID | 80 | 3.50 | 280.00
+Sous-total: 830.00
+TVA (10%): 83.00
+Total: 913.00
